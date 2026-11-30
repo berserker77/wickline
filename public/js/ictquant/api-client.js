@@ -36,6 +36,9 @@ export class IctApiClient {
           if (j && j.detail) detail = String(j.detail).slice(0, 200);
         } catch { /* kein JSON (z.B. HTML-Fehlerseite) -> Statuscode */ }
         this.lastError = { status: res.status, detail, cid };
+        if (res.status === 401 && this._onUnauthorized) {
+          try { this._onUnauthorized(); } catch { /* */ }
+        }
         if (retry && res.status >= 500) return this._req(method, path, body);
         throw new Error(detail);
       }
@@ -70,24 +73,93 @@ export class IctApiClient {
     return r;
   }
 
-  // WS-Events (§17.2): nach Reconnect zuerst REST-Zustand laden
-  connectEvents(onEvent, onStatus) {
+  /** Session-Verlust (401) melden — UI fuehrt kontrollierte Re-Auth durch. */
+  onUnauthorized(fn) { this._onUnauthorized = fn; }
+
+  // WS-Events (§4.4): Heartbeat, Reconnect mit Backoff, Duplicate
+  // Detection, Sequence-Validation, Snapshot-Recovery nach Reconnect.
+  connectEvents(onEvent, onStatus, onSnapshotNeeded) {
+    if (this._ws) { try { this._ws.close(); } catch {} }  // keine Listener-Leaks
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    const ws = new WebSocket(`${proto}://${location.host}/api/v1/events`);
     const seen = new Set();
-    ws.onmessage = (m) => {
-      try {
-        const ev = JSON.parse(m.data);
-        const id = ev.seq ?? ev.ts + ev.event_type;
-        if (seen.has(id)) return;   // doppelte Events ignorieren
-        seen.add(id);
-        if (seen.size > 500) seen.clear();
-        onEvent && onEvent(ev);
-      } catch {}
+    let lastSeq = 0, attempts = 0, closedByUser = false;
+    let heartbeatTimer = null;
+
+    const connect = () => {
+      const ws = new WebSocket(`${proto}://${location.host}/api/v1/events`);
+      this._ws = ws;
+      let wasOpen = false;
+      ws.onopen = () => {
+        wasOpen = true;
+        attempts = 0;
+        onStatus && onStatus('connected');
+        // Nach Reconnect: autoritativen REST-Snapshot anfordern (§4.4)
+        if (lastSeq > 0 && onSnapshotNeeded) onSnapshotNeeded();
+        clearInterval(heartbeatTimer);
+        heartbeatTimer = setInterval(() => {
+          if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'ping' }));
+        }, 25000);
+      };
+      ws.onmessage = (m) => {
+        try {
+          const ev = JSON.parse(m.data);
+          if (ev.event_type === 'HEARTBEAT') return;
+          const id = ev.seq ?? ev.ts + ev.event_type;
+          if (seen.has(id)) return;              // Duplikate ignorieren
+          if (ev.seq != null && ev.seq < lastSeq) return;  // veraltet
+          if (ev.seq != null && lastSeq && ev.seq > lastSeq + 50) {
+            // Event-Luecke: neuen REST-Snapshot anfordern (§4.4)
+            onSnapshotNeeded && onSnapshotNeeded();
+          }
+          if (ev.seq != null) lastSeq = ev.seq;
+          seen.add(id);
+          if (seen.size > 500) seen.clear();
+          onEvent && onEvent(ev);
+        } catch {}
+      };
+      ws.onclose = (event) => {
+        clearInterval(heartbeatTimer);
+        onStatus && onStatus('disconnected');
+        // 4401/4403 = Auth/Origin abgelehnt: Session tot -> kontrollierte
+        // Re-Auth statt endloser Reconnect-Versuche (§2.2)
+        if (event && (event.code === 4401 || event.code === 4403)) {
+          closedByUser = true;
+          if (this._onUnauthorized) { try { this._onUnauthorized(); } catch {} }
+          return;
+        }
+        // Handshake nie offen: Server lehnt per HTTP 403 ab (tote Session)
+        // oder Server weg. Per REST unterscheiden (§2.2).
+        if (!wasOpen && !closedByUser) {
+          fetch('/api/v1/auth/me', { credentials: 'same-origin' })
+            .then((r) => {
+              if (r.status === 401) {
+                closedByUser = true;
+                if (this._onUnauthorized) { try { this._onUnauthorized(); } catch {} }
+              } else if (!closedByUser) {
+                const delay = Math.min(30000, 1000 * 2 ** attempts);
+                attempts += 1;
+                setTimeout(connect, delay);
+              }
+            })
+            .catch(() => {
+              if (!closedByUser) {
+                const delay = Math.min(30000, 1000 * 2 ** attempts);
+                attempts += 1;
+                setTimeout(connect, delay);
+              }
+            });
+          return;
+        }
+        if (!closedByUser) {
+          // Backoff: 1s, 2s, 4s … max 30s
+          const delay = Math.min(30000, 1000 * 2 ** attempts);
+          attempts += 1;
+          setTimeout(connect, delay);
+        }
+      };
+      ws.onerror = () => { try { ws.close(); } catch {} };
     };
-    ws.onclose = () => onStatus && onStatus('disconnected');
-    ws.onopen = () => onStatus && onStatus('connected');
-    this._ws = ws;
-    return ws;
+    connect();
+    return { close: () => { closedByUser = true; clearInterval(heartbeatTimer); try { this._ws.close(); } catch {} } };
   }
 }

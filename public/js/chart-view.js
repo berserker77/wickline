@@ -42,6 +42,10 @@ let currentTheme = 'dark';
 const VIEWS = new Set();
 // Test hook for the end-to-end tests (test/e2e.mjs), only when the page is opened with ?e2e.
 if (typeof location !== "undefined" && new URLSearchParams(location.search).has("e2e")) window.__wickline = { views: () => [...VIEWS] };
+/** AP-6.0 §3.1: kontrollierter Extension-Mechanismus. Erweiterungen (z. B.
+ *  ICT-QUANT-Overlays) registrieren (view) => {...} und haengen sich an die
+ *  BESTEHENDEN ChartView-Instanzen — keine zweite Chart-Engine. */
+export const chartExtensions = new Set();
 export const currentThemeName = () => currentTheme;
 
 function chartOptions(themeName) {
@@ -381,6 +385,10 @@ export class ChartView {
     this.bindEvents();
     this.rebuildSeries();
     for (const c of this.state.compares) this.startCompare(c);
+    // AP-6.0 §3.1: Extensions nach Chart-Aufbau benachrichtigen
+    for (const fn of chartExtensions) {
+      try { fn(this); } catch (e) { console.error('[chart-ext]', e); }
+    }
   }
 
   // --- small helpers ---------------------------------------------------------

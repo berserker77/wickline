@@ -32,10 +32,17 @@ function el(tag, attrs = {}, children = []) {
 }
 
 function kv(pairs) {
+  const fmt = (v) => {
+    if (v == null) return '—';
+    if (typeof v === 'object') {
+      try { return JSON.stringify(v); } catch { return String(v); }
+    }
+    return String(v);
+  };
   return el('div', { class: 'ict-kv' },
     pairs.flatMap(([k, v]) => [
       el('div', { class: 'k' }, [k]),
-      el('div', { class: 'v' }, [String(v ?? '—')]),
+      el('div', { class: 'v' }, [fmt(v)]),
     ]));
 }
 
@@ -224,6 +231,11 @@ function renderPlaceholder(root, title, note) {
 function setPill() {
   const pill = document.getElementById('ict-ks-pill');
   api.get('/kill-switch/status').then((d) => {
+    if (d.status !== 'OK') {
+      pill.className = 'ict-killswitch-pill hard_kill';
+      pill.textContent = 'KILL SWITCH: UNKNOWN (fail closed)';
+      return;
+    }
     const states = d.states || {};
     const worst = Object.values(states).some((s) => String(s).includes('HARD') || String(s).includes('RECOVERY'))
       ? 'hard_kill' : Object.values(states).some((s) => String(s).includes('SOFT'))
@@ -236,25 +248,83 @@ function setPill() {
   });
 }
 
-export function mount(root) {
+async function ensureLogin(root) {
+  try {
+    await api.me();
+    return true;
+  } catch {
+    // §7.1/§17.2: hochwertiger Login-Screen, zentriert, Trading-Terminal-Stil
+    const box = el('div', { class: 'ict-login-wrap' }, [
+      el('div', { class: 'ict-login-card' }, [
+        el('div', { class: 'ict-login-brand' }, ['ICT QUANT']),
+        el('div', { class: 'ict-login-sub' }, ['Command Center · Operator Login']),
+        el('div', { class: 'ict-form', id: 'ict-login-form' }),
+        el('div', { class: 'ict-login-msg', id: 'ict-login-msg' }, []),
+        el('div', { class: 'ict-login-foot' },
+          ['Single-Operator-Anmeldung · kein Self-Service · keine Standardpasswörter']),
+      ]),
+    ]);
+    root.innerHTML = '';
+    root.append(box);
+    const form = box.querySelector('#ict-login-form');
+    const pw = el('input', { type: 'password', id: 'ict-pw',
+      placeholder: 'Operator-Passwort', autocomplete: 'current-password' });
+    const eye = el('button', { class: 'ict-btn ghost', type: 'button',
+      'aria-label': 'Passwort anzeigen' }, ['Zeigen']);
+    eye.onclick = () => {
+      const show = pw.type === 'password';
+      pw.type = show ? 'text' : 'password';
+      eye.textContent = show ? 'Verbergen' : 'Zeigen';
+    };
+    const btn = el('button', { class: 'ict-btn primary', id: 'ict-login-btn' }, ['Sign In']);
+    form.append(pw, el('div', { class: 'ict-row' }, [btn, eye]));
+    btn.onclick = async () => {
+      btn.disabled = true;
+      btn.textContent = 'Anmelden…';           // Loading State
+      try {
+        await api.login(pw.value);
+        pw.value = '';                    // Passwort sofort aus dem Formular entfernen
+        mount(root);
+      } catch (e) {
+        box.querySelector('#ict-login-msg').textContent =
+          'Login fehlgeschlagen: ' + e.message;   // Error State
+        btn.disabled = false;
+        btn.textContent = 'Sign In';
+      }
+    };
+    return false;
+  }
+}
+
+export async function mount(root) {
   root.innerHTML = '';
+  if (!(await ensureLogin(root))) return;
   const app = el('div', { class: 'ict-app' });
+  // §6.1: TOPBAR — links Branding, rechts Status + Kill-Switch + Benutzer
+  const pill = el('div', { id: 'ict-ks-pill', class: 'ict-killswitch-pill normal' }, ['…']);
+  const logout = el('button', { class: 'ict-btn ghost', id: 'ict-logout' }, ['Logout']);
+  logout.onclick = async () => { try { await api.logout(); } catch { /* */ } mount(root); };
   const top = el('div', { class: 'ict-topbar' }, [
-    el('div', { class: 'brand' }, ['ICT QUANT · COMMAND CENTER']),
-    el('span', { class: 'ict-env-badge' }, ['PYTHON AUTORITATIV']),
+    el('div', { class: 'brand' }, ['ICT QUANT',
+      el('span', { class: 'brand-sub' }, ['Command Center'])]),
+    el('div', { class: 'ict-topbar-right' }, [
+      el('span', { class: 'ict-env-badge' }, ['PYTHON AUTORITATIV']),
+      el('span', { class: 'ict-dot', id: 'ict-backend-dot', title: 'Backend-Status' }, ['●']),
+      pill, logout,
+    ]),
   ]);
-  const pill = el('div', { id: 'ict-ks-pill', class: 'ict-killswitch-pill normal' }, ['KILL SWITCH: …']);
-  top.append(pill);
+  // §6.1: LINKE SIDEBAR + MAIN CONTENT
   const nav = el('div', { class: 'ict-nav' });
   const page = el('div', { class: 'ict-page', id: 'ict-page' });
+  const body = el('div', { class: 'ict-body' }, [nav, el('div', { class: 'ict-main' }, [page])]);
 
   const renderers = {
     overview: renderOverview, health: renderHealth,
     killswitch: renderKillSwitch, research: renderResearch,
     exchanges: renderExchanges, paper: renderPaper,
     portfolio: renderPortfolio, risk: renderRisk,
-    markets: (r) => renderPlaceholder(r, 'Markets & Charts',
-      'ICT-Charts nutzen die vorhandene Wickline-Chartfläche; Datenquelle im ICT-Modus = Python-API (§7.1). MTF nur via Python-Aggregation.'),
+    markets: async (r) => { const m = await import('./markets-page.js'); await m.renderMarkets(r, api); },
+
     universe: (r) => renderPlaceholder(r, 'Asset Universe',
       'Instrument Browser zeigt die Python-Instrument-Registry (§8). Klassifikation nie aus Symbolnamen ableiten.'),
     context: (r) => renderPlaceholder(r, 'ICT Context',
@@ -276,8 +346,41 @@ export function mount(root) {
     b.onclick = () => show(id);
     nav.append(b);
   }
-  top.append(nav);
-  app.append(top, page);
+  app.append(top, body);
   root.append(app);
   show('overview');
+
+  // AP-6.0 §3.1: ICT-Overlays an den NATIVEN Wickline Chart Manager haengen
+  import('./chart-extension.js').then((m) => m.registerIctExtension())
+    .catch((e) => console.error('[ict] chart-extension', e));
+
+  // WebSocket-Empfang (§4/§3.3): Kill-Switch-Events aktualisieren die
+  // Anzeige; der Browser setzt dabei NIEMALS selbst NORMAL.
+  window.__ict_received = [];
+  window.__ict_api = api;   // Debug-Handle fuer Reconnect-E2E
+  if (typeof api.onUnauthorized === 'function') {
+    api.onUnauthorized(() => {
+      // §2.2: kontrollierte Re-Authentifizierung nach Session-Ablauf
+      const box = document.getElementById('ict-root');
+      mount(box);
+      const msg = document.createElement('div');
+      msg.className = 'ict-banner info';
+      msg.textContent = 'Session abgelaufen — bitte erneut anmelden.';
+      box.prepend(msg);
+    });
+  }
+  api.connectEvents((ev) => {
+    window.__ict_received.push(ev);
+    if (ev.event_type === 'KILL_SWITCH_TRIGGERED'
+        || ev.event_type === 'KILL_SWITCH_RESET'
+        || ev.event_type === 'RECONCILIATION_REQUIRED') {
+      setPill();
+    }
+  }, (state) => {
+    window.__ict_ws_state = state;
+    // §2.2: DISCONNECTED darf nie als NORMAL dargestellt werden —
+    // Zustand erneut aus dem Backend holen; schlaegt das fehl, fail closed.
+    if (state !== 'connected') setPill();
+  },
+     () => { setPill(); });   // Snapshot-Recovery: REST-Zustand neu laden
 }

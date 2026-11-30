@@ -41,3 +41,26 @@ CSRF, Rate Limiting, Fail-Closed) + Command-Center-Endpoints
 (`/api/v1/overview`, `/system-health`, `/kill-switch/*`) +
 Auth-Wiring der AP-5.0-Endpoints.
 Vollständiger Bericht: `docs/AP-6.0-WICKLINE-COMMAND-CENTER.md`.
+
+## Nachtrag: Final Integration (AP-6.0)
+
+- **Native Chart-Manager-Integration:** `chart-view.js` besitzt eine
+  additive `chartExtensions`-Registry; `js/ictquant/chart-extension.js`
+  bindet ICT-Overlays an die bestehenden `ChartView`-Instanzen
+  (`view.main` + eigene `createSeriesMarkers`-Instanz). `markets-page.js`
+  nutzt `new ChartView(...)` — keine zweite Chart-Engine.
+- **Overlay-Engine** (`overlay-engine.js`): 14 Familien (Structure, BOS,
+  MSS, Displacement, CISD, FVG, Dealing Ranges, EQH, EQL, LiquidityPool,
+  LiquiditySweep, LiquidityReclaim, Touch, Fractal); Zonen aus
+  `fvg_high/fvg_low/fvg_type`, `range_high/range_low` (DEALING_RANGE nie
+  als Richtung), Pool-Zonen `zone_high/zone_low`, Fractals am `pivot_time`
+  mit Sichtbarkeit erst ab `confirmed_at`.
+- **LWC v5.3.0:** `chart.addSeries(LWC.CandlestickSeries, …)` +
+  `createSeriesMarkers()`; Vendor-Pfad `../../vendor/lightweight-charts.mjs`.
+- **WebSocket-Client:** Heartbeat, Backoff-Reconnect, Duplikat-/Seq-Filter,
+  Snapshot-Recovery; fehlgeschlagener Handshake → REST-Session-Probe →
+  kontrollierte Re-Auth (Login-Formular) statt Endlos-Reconnect.
+- **UI:** Topbar + linke Sidebar (240 px) + Main; Login-Design; CSS unter
+  `#ict-root` gekapselt; `body:has(> #ict-root)` neutralisiert Wickline's
+  `body{display:grid}` auf der Command-Center-Seite; Responsive bis
+  390 px (Drawer).
