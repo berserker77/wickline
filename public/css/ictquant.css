@@ -1,0 +1,75 @@
+/* ICT QUANT Command Center — Design-System (§5.1)
+   Dunkel #0A0A0A, Akzent #00FFC8, kompakte Typografie, klare Statusfarben.
+   Nutzt Wickline-Variablen wo vorhanden, ergaenzt ICT-QUANT-Theme. */
+:root {
+  --ict-bg: #0A0A0A;
+  --ict-panel: #111111;
+  --ict-border: #1f2a2a;
+  --ict-accent: #00FFC8;
+  --ict-text: #e6f7f2;
+  --ict-muted: #7a8a86;
+  --ict-warn: #ffb020;
+  --ict-danger: #ff4d4d;
+  --ict-ok: #00ff9d;
+}
+.ict-app { background: var(--ict-bg); color: var(--ict-text);
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  min-height: 100vh; }
+.ict-topbar { display: flex; align-items: center; gap: 12px;
+  padding: 8px 14px; border-bottom: 1px solid var(--ict-border);
+  background: var(--ict-panel); position: sticky; top: 0; z-index: 50; }
+.ict-topbar .brand { color: var(--ict-accent); font-weight: 700;
+  letter-spacing: 1px; }
+.ict-nav { display: flex; gap: 2px; flex-wrap: wrap; }
+.ict-nav button { background: transparent; color: var(--ict-muted);
+  border: 1px solid transparent; padding: 5px 10px; cursor: pointer;
+  border-radius: 4px; font: inherit; }
+.ict-nav button.active { color: var(--ict-accent);
+  border-color: var(--ict-accent); }
+.ict-nav button:hover { color: var(--ict-text); }
+.ict-killswitch-pill { margin-left: auto; padding: 4px 12px;
+  border-radius: 12px; font-weight: 700; letter-spacing: .5px; }
+.ict-killswitch-pill.normal { background: #0d2b22; color: var(--ict-ok); }
+.ict-killswitch-pill.soft_halt { background: #3a2c0a; color: var(--ict-warn); }
+.ict-killswitch-pill.hard_kill, .ict-killswitch-pill.recovery_locked {
+  background: #3a0f0f; color: var(--ict-danger); }
+.ict-page { padding: 14px; display: grid; gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.ict-page.wide { grid-template-columns: 1fr; }
+.ict-card { background: var(--ict-panel); border: 1px solid var(--ict-border);
+  border-radius: 6px; padding: 12px; }
+.ict-card h3 { margin: 0 0 8px; color: var(--ict-accent); font-size: 12px;
+  letter-spacing: .8px; text-transform: uppercase; }
+.ict-kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; }
+.ict-kv .k { color: var(--ict-muted); }
+.ict-kv .v { text-align: right; overflow-wrap: anywhere; }
+.ict-src { color: var(--ict-muted); font-size: 10px; margin-top: 6px; }
+.ict-status { padding: 1px 8px; border-radius: 8px; font-size: 10px;
+  letter-spacing: .5px; }
+.ict-status.ok { background: #0d2b22; color: var(--ict-ok); }
+.ict-status.warn { background: #3a2c0a; color: var(--ict-warn); }
+.ict-status.bad { background: #3a0f0f; color: var(--ict-danger); }
+.ict-status.stale { background: #333; color: var(--ict-warn); }
+.ict-table { width: 100%; border-collapse: collapse; }
+.ict-table th, .ict-table td { padding: 4px 8px; text-align: left;
+  border-bottom: 1px solid var(--ict-border); }
+.ict-table th { color: var(--ict-muted); font-weight: 500; }
+.ict-form { display: grid; gap: 8px; max-width: 420px; }
+.ict-form input, .ict-form select { background: #0d0d0d;
+  border: 1px solid var(--ict-border); color: var(--ict-text);
+  padding: 6px 8px; border-radius: 4px; font: inherit; }
+.ict-btn { background: #0d2b22; color: var(--ict-accent);
+  border: 1px solid var(--ict-accent); padding: 6px 12px;
+  border-radius: 4px; cursor: pointer; font: inherit; }
+.ict-btn.danger { background: #3a0f0f; color: var(--ict-danger);
+  border-color: var(--ict-danger); }
+.ict-btn:disabled { opacity: .45; cursor: not-allowed; }
+.ict-banner { padding: 8px 12px; border-radius: 6px; margin-bottom: 8px; }
+.ict-banner.hard { background: #3a0f0f; color: var(--ict-danger);
+  border: 1px solid var(--ict-danger); }
+.ict-banner.info { background: #0d2b22; color: var(--ict-accent);
+  border: 1px solid var(--ict-border); }
+.ict-muted { color: var(--ict-muted); }
+.ict-env-badge { padding: 2px 8px; border: 1px solid var(--ict-accent);
+  color: var(--ict-accent); border-radius: 4px; font-size: 10px;
+  letter-spacing: 1px; }
