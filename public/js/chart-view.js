@@ -46,6 +46,9 @@ if (typeof location !== "undefined" && new URLSearchParams(location.search).has(
  *  ICT-QUANT-Overlays) registrieren (view) => {...} und haengen sich an die
  *  BESTEHENDEN ChartView-Instanzen — keine zweite Chart-Engine. */
 export const chartExtensions = new Set();
+/** Snapshot aller aktuell existierenden ChartViews (fuer spaete Extension-
+ *  Registrierungen, damit auch VORHANDENE Views erfasst werden). */
+export const viewsSnapshot = () => [...VIEWS];
 export const currentThemeName = () => currentTheme;
 
 function chartOptions(themeName) {
@@ -1371,6 +1374,10 @@ export class ChartView {
   }
 
   destroy() {
+    // AP-6.0 §3.1: Extensions (z. B. ICT-QUANT) aufraeumen
+    if (this.__ict && typeof this.__ict.cleanup === 'function') {
+      try { this.__ict.cleanup(); } catch (e) { console.error('[chart-ext]', e); }
+    }
     this.destroyed = true;
     clearInterval(this.replay?.timer);
     VIEWS.delete(this);

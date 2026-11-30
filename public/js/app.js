@@ -1542,6 +1542,13 @@ async function selfUpdate(rel) {
   d.downloadUpdate().catch(() => { asLink(); selfRel = null; });
 }
 setTimeout(updateCheck, 5000);
+// AP-6.0 §3.1: ICT-QUANT-Overlays an die BESTEHENDEN ChartViews des
+// normalen Workspaces haengen (chartExtensions-Hook). Ohne erreichbares
+// ICT-QUANT-Backend bleibt Wickline standalone nutzbar.
+if (!POPOUT) {
+  import('./ictquant/chart-extension.js').then((m) => m.registerIctExtension())
+    .catch((e) => console.error('[ict] extension', e));
+}
 // Downloaded history: the downloads indicator in the status bar (js/history-ui.js).
 if (!POPOUT) initHistoryUI({ openSettings });
 setInterval(updateCheck, 12 * 3600 * 1000);

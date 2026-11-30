@@ -2,7 +2,7 @@
 // Haengt sich ueber den chartExtensions-Mechanismus an die BESTEHENDEN
 // Wickline ChartView-Instanzen an. Keine eigene Chart-Engine, keine eigene
 // Candle-Serie: nur Daten-Layer (Overlays aus dem Python-Backend).
-import { chartExtensions } from '../chart-view.js';
+import { chartExtensions, viewsSnapshot } from '../chart-view.js';
 import { IctOverlayEngine } from './overlay-engine.js';
 import { IctApiClient } from './api-client.js';
 import * as LWC from '../../vendor/lightweight-charts.mjs';
@@ -28,6 +28,7 @@ function rawSymbol(view) {
 }
 
 async function loadOverlays(view, ict) {
+  if (ict.disposed) return;
   const map = await instrumentMap();
   const info = map[rawSymbol(view)];
   if (!info) {
@@ -81,8 +82,15 @@ function attach(view) {
   if (view.__ict) return;
   const markerApi = LWC.createSeriesMarkers(view.main, []);
   const engine = new IctOverlayEngine(view.chart, view.main, markerApi);
-  const ict = { engine, markerApi, sourceLabel: 'WICKLINE STANDALONE', instrument: null };
+  const ict = { engine, markerApi, sourceLabel: 'WICKLINE STANDALONE',
+    instrument: null, disposed: false };
   view.__ict = ict;
+  // §1 Kriterium 6: Cleanup bei ChartView.destroy() — keine verwaisten
+  // Marker/Hooks/Async-Calls nach dem Entfernen der ChartView.
+  ict.cleanup = () => {
+    ict.disposed = true;
+    try { markerApi.setMarkers([]); } catch { /* Serie evtl. schon weg */ }
+  };
 
   loadOverlays(view, ict);
 
@@ -109,6 +117,8 @@ function attach(view) {
 /** Registrierung beim Chart Manager (einmalig aufrufen). */
 export function registerIctExtension() {
   chartExtensions.add(attach);
+  // Auch BEREITS existierende ChartViews erfassen (Kriterium 4)
+  for (const v of viewsSnapshot()) { try { attach(v); } catch (e) { console.error('[ict]', e); } }
   return attach;
 }
 

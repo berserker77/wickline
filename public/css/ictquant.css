@@ -162,12 +162,19 @@ body:has(> #ict-root) { display: block !important; }
   border-top: 1px solid var(--ict-border); padding-top: 10px;
 }
 
-/* --- Charts (§3.4/§17.5) -------------------------------------------- */
+/* --- Charts (§3.4/§17.5) --------------------------------------------
+   Die ChartView-Zelle (.cell) erbt Workspace-Styles aus style.css und
+   ueberlief hier sonst ihren Container (abgeschnittenes Chart). Volle
+   Container-Groesse erzwingen; das Chart selbst auto-sized (LWC). */
 #ict-root .ict-chart-host {
-  width: 100%; height: 460px; min-width: 0;
+  width: 100%; height: 520px; min-width: 0; position: relative;
   border: 1px solid var(--ict-border); border-radius: 6px; overflow: hidden;
 }
-#ict-root .ict-chart-host .cell { height: 100%; }
+#ict-root .ict-chart-host .cell {
+  width: 100% !important; height: 100% !important;
+  max-width: 100%; position: relative !important; inset: auto !important;
+}
+#ict-root .ict-chart-host .chart-host { width: 100%; height: calc(100% - 40px); }
 #ict-root .ict-chart-toolbar { margin-bottom: 8px; }
 #ict-root .ict-chart-side { margin-top: 12px; }
 
