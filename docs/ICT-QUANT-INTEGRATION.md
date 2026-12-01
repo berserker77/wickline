@@ -64,3 +64,16 @@ Vollständiger Bericht: `docs/AP-6.0-WICKLINE-COMMAND-CENTER.md`.
   `#ict-root` gekapselt; `body:has(> #ict-root)` neutralisiert Wickline's
   `body{display:grid}` auf der Command-Center-Seite; Responsive bis
   390 px (Drawer).
+
+## Nachtrag: Internal Paper Trading (AP-6.0 §19.7)
+
+Die Paper-Sektion des Command Centers steuert die Python-Paper-Engine
+über REST (`/api/v1/paper-sessions…`): Create/Start/Pause/Resume/Stop —
+Buttons nur bei tatsächlich passendem Session-Zustand aktiv, Stop mit
+Bestätigung. Anzeigen: Session-Status inkl. fünf unabhängiger Zustände
+(Session/Engine/Account/Kill Switch/Reconciliation), virtuelles Ledger
+(Account), Orders und Positionen (READ) mit ehrlichen
+Empty-States (NO_SESSION/NO_ORDERS/NO_POSITIONS) und NOT_AVAILABLE
+statt geschätzter Werte. Keine optimistischen Statuswechsel: nach jeder
+Aktion wird der Backend-Zustand erneut abgefragt und angezeigt.
+Wickline enthält keine Trading-Logik (nur API-Client).

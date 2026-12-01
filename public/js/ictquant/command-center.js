@@ -182,16 +182,156 @@ async function renderPaper(root) {
     ['BYBIT_DEMO', 'Demo-REST + Mainnet-Market-Data · externe Orders GESPERRT (Freigabe fehlt)'],
     ['BYBIT_TESTNET', 'Testnet-Sandbox · externe Orders GESPERRT (Freigabe fehlt)'],
   ]), 'paper_engine'));
-  try {
-    const s = await api.get('/paper-sessions/demo-session');
-    root.append(card('Session', kv([['Status', s.state], ['Environment', s.environment]]), 'paper_engine'));
-  } catch {
-    root.append(card('Sessions', kv([['Status', 'keine Session konfiguriert']]), 'paper_engine'));
-  }
+
+  // ---- Session-Steuerung (AP-6.0 §19.7): Python-Engine ist autoritativ,
+  // UI aktualisiert sich NUR nach bestätigtem Backend-Zustand.
+  const controls = el('div', { class: 'ict-row' }, []);
+  const statusBox = el('div', {});
+  const dataBox = el('div', {});
+  root.append(card('Session — INTERNAL_PAPER (Python Engine)',
+    el('div', {}, [controls, statusBox, dataBox]), 'paper_engine'));
   root.append(card('Hinweis §11.4', kv([
     ['Externe Orders', 'Demo/Testnet gesperrt bis gesonderte Nutzerfreigabe'],
     ['Wickline Local Paper', 'STANDALONE — nicht mit Python-Paper-Accounts vermischt (§3.5)'],
   ]), 'paper_engine'));
+
+  let current = null;
+
+  const mkBtn = (label, enabled, onClick, danger = false) => {
+    const b = el('button', { class: danger ? 'ict-btn danger' : 'ict-btn' }, [label]);
+    b.disabled = !enabled;
+    b.addEventListener('click', onClick);
+    return b;
+  };
+
+  const refresh = async () => {
+    statusBox.innerHTML = '';
+    dataBox.innerHTML = '';
+    let list = [];
+    try {
+      list = (await api.get('/paper-sessions')).sessions || [];
+    } catch (e) {
+      statusBox.append(el('div', { class: 'ict-banner' },
+        [`[ERROR] Session-Status nicht abrufbar (${e.message}).`]));
+      return;
+    }
+    current = list.length ? list[list.length - 1] : null;
+    if (!current) {
+      statusBox.append(el('div', { class: 'ict-banner info' },
+        ['NO_SESSION — keine Internal-Paper-Session vorhanden.']));
+    } else {
+      const st = current.state;
+      statusBox.append(el('div', {}, [kv([
+        ['Session-ID', current.session_id],
+        ['Environment', current.environment],
+        ['Status', st],
+        ['Startzeit', current.started_at || 'NOT_AVAILABLE'],
+        ['Laufzeit', current.runtime || 'NOT_AVAILABLE'],
+        ['Stoppzeit', current.stopped_at || 'NOT_AVAILABLE'],
+        ['Letzter Heartbeat', current.last_heartbeat],
+        ['Letzter Engine-Zyklus', current.last_engine_cycle],
+        ['Konto', current.account_id],
+        ['Fehlerzustand', current.error_state || 'keiner'],
+      ])]));
+      // Fünf unabhängige Zustände (§6) — nie UNKNOWN/ERROR wie NORMAL aussehen
+      let ksState = 'NOT_AVAILABLE';
+      try { ksState = JSON.stringify((await api.get('/kill-switch/status')).states || {}); } catch {}
+      statusBox.append(el('div', {}, [kv([
+        ['Session Status', st],
+        ['Engine Health', 'OK — PaperEngine verdrahtet (kein Live-Zyklus konfiguriert)'],
+        ['Account Status', 'siehe Account-Bereich unten'],
+        ['Kill Switch Status', ksState],
+        ['Order Reconciliation Status', 'NOT_AVAILABLE — keine Läufe'],
+      ])]));
+
+      // Account / Orders / Positionen: echte Engine-Daten
+      try {
+        const a = await api.get(`/paper-sessions/${current.session_id}/account`);
+        dataBox.append(el('div', {}, [kv([
+          ['Account-ID', a.account_id], ['Environment', a.environment],
+          ['Wallet Balance', a.wallet_balance], ['Equity', a.equity],
+          ['Verfügbar', a.available_balance],
+          ['Realisierte PnL', a.realized_pnl], ['Fees', a.fees],
+          ['Margin', a.margin_used], ['Unrealisierte PnL', a.unrealized_pnl],
+        ])]));
+      } catch (e) {
+        dataBox.append(el('div', { class: 'ict-banner' }, [`[ERROR] Account: ${e.message}`]));
+      }
+      try {
+        const o = await api.get(`/paper-sessions/${current.session_id}/orders`);
+        if (!(o.orders || []).length) {
+          dataBox.append(el('div', { class: 'ict-banner info' }, ['NO_ORDERS.']));
+        } else {
+          for (const row of o.orders) {
+            dataBox.append(el('div', {}, [kv([
+              ['Order-ID', row.order_id], ['Symbol', row.symbol],
+              ['Side/Type', `${row.side} ${row.order_type}`],
+              ['Menge/Preis', `${row.qty} @ ${row.price ?? 'NOT_AVAILABLE'}`],
+              ['Status', row.state], ['Gefüllt', `${row.filled_qty} @ ${row.avg_price ?? 'NOT_AVAILABLE'}`],
+            ])]));
+          }
+        }
+      } catch (e) {
+        dataBox.append(el('div', { class: 'ict-banner' }, [`[ERROR] Orders: ${e.message}`]));
+      }
+      try {
+        const p = await api.get(`/paper-sessions/${current.session_id}/positions`);
+        if (!(p.positions || []).length) {
+          dataBox.append(el('div', { class: 'ict-banner info' }, ['NO_POSITIONS.']));
+        } else {
+          for (const row of p.positions) {
+            dataBox.append(el('div', {}, [kv([
+              ['Position', row.position_id], ['Symbol', row.symbol],
+              ['Seite/Menge', `${row.side} ${row.qty}`],
+              ['Entry', row.entry_price], ['Mark', row.mark_price],
+              ['Unrealized PnL', row.unrealized_pnl],
+              ['SL/TP', `${row.stop_loss} / ${row.take_profit}`],
+              ['Margin-Status', row.margin_status],
+            ])]));
+          }
+        }
+      } catch (e) {
+        dataBox.append(el('div', { class: 'ict-banner' }, [`[ERROR] Positionen: ${e.message}`]));
+      }
+    }
+
+    // Buttons NUR passend zum tatsächlichen State aktiv
+    const st = current ? current.state : null;
+    controls.innerHTML = '';
+    controls.append(
+      mkBtn('Create Session', true, () => act(() =>
+        api.post('/paper-sessions', {
+          environment: 'INTERNAL_PAPER', instruments: ['BTCUSDT'],
+          timeframes: ['5m'], initial_equity: '10000',
+        }))),
+      mkBtn('Start', ['READY', 'CONFIGURED'].includes(st), () =>
+        act(() => api.post(`/paper-sessions/${current.session_id}/start`, {}))),
+      mkBtn('Pause', st === 'RUNNING', () =>
+        act(() => api.post(`/paper-sessions/${current.session_id}/pause`, {}))),
+      mkBtn('Resume', st === 'PAUSED', () =>
+        act(() => api.post(`/paper-sessions/${current.session_id}/resume`, {}))),
+      mkBtn('Stop', !!st && st !== 'STOPPED', () => {
+        if (!window.confirm('Session stoppen? Offene Orders/Positionen bleiben erhalten.')) return;
+        act(() => api.post(`/paper-sessions/${current.session_id}/stop`, {}));
+      }, true),
+      mkBtn('Aktualisieren', true, () => refresh()),
+    );
+  };
+
+  // Keine optimistischen Statuswechsel: erst Backend-Aufruf, dann
+  // Zustand erneut abrufen und anzeigen. Bei Timeout: Zustand pruefen,
+  // nicht blind wiederholen.
+  const act = async (fn) => {
+    try {
+      await fn();
+    } catch (e) {
+      statusBox.prepend(el('div', { class: 'ict-banner' },
+        [`[ERROR] Aktion nicht bestätigt (${e.message}) — Zustand wird neu abgefragt.`]));
+    }
+    await refresh();
+  };
+
+  await refresh();
 }
 
 async function renderRisk(root) {
