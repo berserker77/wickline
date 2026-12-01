@@ -14,6 +14,10 @@ let _pageView = null;
 export async function renderMarkets(root, api) {
   const client = api || new IctApiClient();
   root.innerHTML = `
+    <div class="ict-pagehead">
+      <div><h2>Charts</h2>
+        <p class="ict-pagesub">Native Wickline-Charts mit ICT-Overlays. Der Chart nutzt die gesamte Fläche.</p></div>
+    </div>
     <div class="ict-card">
       <h3>Markets &amp; Charts — Native Wickline Chart Manager</h3>
       <div class="ict-row ict-chart-toolbar">

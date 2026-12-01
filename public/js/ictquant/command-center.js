@@ -5,20 +5,21 @@ import { IctApiClient } from './api-client.js';
 
 const api = new IctApiClient();
 
-const PAGES = [
-  ['overview', 'Overview'],
-  ['markets', 'Markets & Charts'],
-  ['universe', 'Asset Universe'],
-  ['context', 'ICT Context'],
-  ['research', 'Research & Signals'],
-  ['exchanges', 'Exchanges & API'],
-  ['paper', 'Paper Trading'],
-  ['portfolio', 'Portfolio & Orders'],
-  ['risk', 'Risk Management'],
-  ['killswitch', 'Kill Switch'],
-  ['health', 'System Health'],
-  ['settings', 'Settings'],
+// Phase 5: sieben Hauptgruppen — alle 12 Seiten bleiben erhalten,
+// die Seiten-IDs (Routing) bleiben unveraendert.
+const NAV_GROUPS = [
+  ['dashboard', 'Dashboard', [['overview', 'Dashboard']]],
+  ['charts', 'Charts', [['markets', 'Charts']]],
+  ['markets-ict', 'Markets & ICT', [['universe', 'Asset Universe'],
+    ['context', 'ICT Context']]],
+  ['research', 'Research', [['research', 'Research & Signals']]],
+  ['trading', 'Trading', [['exchanges', 'Exchanges & API'],
+    ['paper', 'Paper Trading'], ['portfolio', 'Portfolio & Orders']]],
+  ['risk-safety', 'Risk & Safety', [['risk', 'Risk Management'],
+    ['killswitch', 'Kill Switch']]],
+  ['system', 'System', [['health', 'System Health'], ['settings', 'Settings']]],
 ];
+const PAGES = NAV_GROUPS.flatMap(([, , items]) => items);
 
 function el(tag, attrs = {}, children = []) {
   const n = document.createElement(tag);
@@ -60,79 +61,171 @@ function statusPill(status) {
   return el('span', { class: `ict-status ${cls}` }, [status || 'UNKNOWN']);
 }
 
+// --- Phase 6: einheitliche Seitenstruktur -------------------------------
+/** Seitenkopf: Titel + max. 1–2 Saetze + globaler Status. */
+function pageHeader(title, subtitle, statusHtml = '') {
+  return el('div', { class: 'ict-pagehead' }, [
+    el('div', {}, [
+      el('h2', {}, [title]),
+      el('p', { class: 'ict-pagesub' }, [subtitle]),
+    ]),
+    statusHtml ? el('div', { class: 'ict-pagehead-status', innerHTML: statusHtml }) : '',
+  ]);
+}
+
+/** Aufklappbarer Detailbereich (Progressive Disclosure). */
+function detailsBlock(summary, content) {
+  const d = el('details', { class: 'ict-details' }, [
+    el('summary', {}, [summary]),
+    content,
+  ]);
+  return d;
+}
+
 async function renderOverview(root) {
-  // Konsolidiertes Dashboard (§5): Systemzustand, Accounts, Risk,
-  // Kill Switch, Market Data — alle Werte aus den Backend-Endpunkten.
-  let data = null, err = null;
-  try { data = await api.get('/overview'); } catch (e) { err = e.message; }
-  if (err) {
-    root.append(el('div', { class: 'ict-banner hard' },
-      [`Backend nicht erreichbar (${err}). Wickline bleibt standalone nutzbar.`]));
-    return;
-  }
+  // Phase 4: fuenf Informationsbereiche — System, Market Data,
+  // Accounts & Trading, Portfolio, Risk & Protection. Kompakt, ohne
+  // JSON-Listen und ohne 11 Service-Karten; Details ueber die Links.
   const badge = (s) => `<span class="ict-st st-${String(s).split(' ')[0]}">${s}</span>`;
-  // 1) Systemzustand (Health-Kurzfassung, UNKNOWN/ERROR sichtbar)
+  const goBtn = (id, label) => {
+    const b = el('button', { class: 'ict-btn ghost' }, [label + ' →']);
+    b.onclick = () => { location.hash = '#' + id; };
+    return b;
+  };
+  const warnBox = (items) => items.length
+    ? el('div', { class: 'ict-banner' }, [
+      el('b', {}, ['Warnungen: ']),
+      items.slice(0, 4).join(' · ') + (items.length > 4 ? ` (+${items.length - 4})` : '')])
+    : el('div', { class: 'ict-banner okline' }, ['Keine offenen Warnungen.']);
+
+  // --- 1) System ---
+  let health = null, healthErr = null;
+  try { health = await api.get('/system-health'); } catch (e) { healthErr = e.message; }
+  const bad = health
+    ? Object.entries(health.checks || {}).filter(([, c]) => c.status !== 'HEALTHY')
+    : [];
+  root.append(el('div', { class: 'ict-card dash-area' }, [
+    el('h3', {}, ['System']),
+    el('div', { innerHTML: health
+      ? kv([['Gesamt', badge(health.overall)],
+        ['Nicht-HEALTHY', bad.length || 'keine'],
+        ['Stand', health.updated_at || health.ts || 'NOT_AVAILABLE']]).outerHTML
+      : kv([['Gesamt', badge('UNKNOWN')],
+        ['Hinweis', `Health nicht abrufbar (${healthErr})`]]).outerHTML }),
+    warnBox(bad.map(([n, c]) => `${n}: ${c.status}`)),
+    goBtn('health', 'System Health'),
+  ]));
+
+  // --- 2) Market Data (echte Chart-Daten, ehrlich NOT_AVAILABLE ohne Chart) ---
+  let md = [['Verfügbarkeit', 'NOT_AVAILABLE — kein Chart geladen'],
+    ['Letzter Abruf', 'NOT_AVAILABLE'], ['Datenalter', 'NOT_AVAILABLE']];
   try {
-    const h = await api.get('/system-health');
-    const bad = Object.entries(h.checks || {}).filter(([, c]) => c.status !== 'HEALTHY');
-    root.append(card('Systemzustand', el('div', {
-      innerHTML: kv([['Gesamt', badge(h.overall)],
-        ['Regel', h.aggregation_rule || 'NOT_AVAILABLE'],
-        ['Nicht-HEALTHY', bad.length
-          ? bad.map(([n, c]) => `${n}: ${c.status}`).join(' · ') : 'keine'],
-        ['Zeitstempel', h.updated_at || h.ts]]).outerHTML,
-    }), 'system_health'));
-  } catch (e) {
-    root.append(card('Systemzustand', el('div', { class: 'ict-banner' },
-      [`[ERROR] Health: ${e.message}`]), 'system_health'));
-  }
-  // 2) Accounts / Paper-Sessions
+    const cv = await import('../chart-view.js');
+    const v = (cv.viewsSnapshot() || [])[0];
+    if (v && v.bars && v.bars.length) {
+      const last = v.bars[v.bars.length - 1];
+      const ageSec = Math.round(Date.now() / 1000 - (last.time + ((v.meta && v.meta.tzOffset) || 0)));
+      md = [['Verfügbarkeit', v.feedStatus === 'live' ? 'OK — Feed live' : v.feedStatus],
+        ['Letzter Abruf', `${v.bars.length} Bars · ${v.state.symbol} ${v.state.tf}`],
+        ['Datenalter', ageSec < 3600 ? `${Math.round(ageSec / 60)} min`
+          : `${(ageSec / 3600).toFixed(1)} h`]];
+    }
+  } catch { /* kein Chart-Kontext — NOT_AVAILABLE bleibt */ }
+  root.append(el('div', { class: 'ict-card dash-area' }, [
+    el('h3', {}, ['Market Data']),
+    el('div', { innerHTML: kv(md).outerHTML }),
+    goBtn('markets', 'Charts'),
+  ]));
+
+  // --- 3) Accounts & Trading ---
+  let profRows = [], cur = null;
+  try {
+    const list = (await api.get('/exchange-profiles')).profiles || [];
+    profRows = list.map((p) => `${p.environment}: ${p.connection_status}`
+      + (p.account_identifier && p.account_identifier !== 'NOT_AVAILABLE'
+        ? ` (${p.account_identifier})` : ''));
+  } catch { /* NOT_AVAILABLE */ }
   try {
     const s = (await api.get('/paper-sessions')).sessions || [];
-    const cur = s.length ? s[s.length - 1] : null;
-    root.append(card('Accounts & Paper', kv(cur ? [
-      ['Session', cur.session_id], ['Status', cur.state],
-      ['Konto', cur.account_id], ['Environment', cur.environment],
-    ] : [['Status', 'NO_SESSION — keine Paper-Session vorhanden']]), 'paper_engine'));
-  } catch (e) {
-    root.append(card('Accounts & Paper', el('div', { class: 'ict-banner' },
-      [`[ERROR] ${e.message}`]), 'paper_engine'));
+    cur = s.length ? s[s.length - 1] : null;
+  } catch { /* NOT_AVAILABLE */ }
+  root.append(el('div', { class: 'ict-card dash-area' }, [
+    el('h3', {}, ['Accounts & Trading']),
+    el('div', { innerHTML: kv([
+      ['Exchange-Accounts', profRows.length ? profRows.join(' · ')
+        : 'NOT_CONFIGURED — keine Profile'],
+      ['Paper-Session', cur
+        ? `${cur.state} · ${cur.account_id} (${cur.environment})`
+        : 'NO_SESSION'],
+    ]).outerHTML }),
+    el('div', { class: 'ict-row' }, [goBtn('exchanges', 'Exchanges & API'),
+      goBtn('paper', 'Paper Trading')]),
+  ]));
+
+  // --- 4) Portfolio ---
+  const pf = el('div', {}, []);
+  if (cur) {
+    try {
+      const a = await api.get(`/paper-sessions/${cur.session_id}/account`);
+      let posLen = 0;
+      try { posLen = ((await api.get(`/paper-sessions/${cur.session_id}/positions`)).positions || []).length; } catch { /* egal */ }
+      pf.append(el('div', { innerHTML: kv([
+        ['Balance', a.wallet_balance], ['Equity', a.equity],
+        ['Offene Positionen', posLen],
+        ['PnL (realisiert)', a.realized_pnl],
+        ['PnL (unrealisiert)', a.unrealized_pnl],
+      ]).outerHTML }));
+    } catch (e) {
+      pf.append(el('div', { class: 'ict-banner' }, [`[ERROR] Konto: ${e.message}`]));
+    }
+  } else {
+    pf.append(el('div', { class: 'ict-banner info' },
+      ['NO_SESSION — ohne Paper-Session gibt es kein Portfolio.']));
   }
-  // 3) Risk
-  try {
-    const p = await api.get('/risk/policy');
-    root.append(card('Risk', kv(p.status === 'NOT_CONFIGURED'
-      ? [['Status', 'NOT_CONFIGURED — keine Policies registriert']]
-      : [['Status', `${p.status} (nicht Live-bestaetigt)`],
-         ['Max Leverage', p.effective_limits.max_leverage ?? 'NOT_AVAILABLE'],
-         ['Risk per Trade', p.effective_limits.risk_per_trade_pct ?? 'NOT_AVAILABLE']]),
-    'risk_engine'));
-  } catch (e) {
-    root.append(card('Risk', el('div', { class: 'ict-banner' }, [`[ERROR] ${e.message}`]), 'risk_engine'));
-  }
-  // 4) Kill Switch (getrennt von Health!)
+  root.append(el('div', { class: 'ict-card dash-area' }, [
+    el('h3', {}, ['Portfolio']), pf, goBtn('portfolio', 'Portfolio & Orders'),
+  ]));
+
+  // --- 5) Risk & Protection ---
+  const rp = el('div', {}, []);
   try {
     const k = await api.get('/kill-switch/status');
-    root.append(card('Kill Switch', kv([
-      ['Scopes', (k.scopes || []).map((x) => `${x.scope}: ${x.state}`).join(' · ') || 'EMPTY'],
-      ['Audit-Einträge', k.audit_count ?? 'NOT_AVAILABLE'],
-      ['Hinweis', 'NORMAL ≠ System HEALTHY (getrennte Zustände)'],
-    ]), 'kill_switch'));
+    const tripped = (k.scopes || []).filter((x) => String(x.state) !== 'NORMAL');
+    rp.append(el('div', { innerHTML: kv([
+      ['Kill Switch', tripped.length
+        ? badge('TRIPPED') + ' — ' + tripped.map((x) => `${x.scope}: ${x.state}`).join(' · ')
+        : badge('NORMAL')],
+    ]).outerHTML }));
   } catch (e) {
-    root.append(card('Kill Switch', el('div', { class: 'ict-banner' }, [`[ERROR] ${e.message}`]), 'kill_switch'));
+    rp.append(el('div', { innerHTML: kv([['Kill Switch', badge('UNKNOWN')]]).outerHTML }));
   }
-  // 5) Market Data (ehrlich UNKNOWN ohne Live-Check)
-  root.append(card('Market Data', kv([
-    ['Status', 'UNKNOWN — kein Live-Health-Check vorhanden'],
-    ['Candles', 'werden pro Chart geladen (Binance-REST, siehe Markets & Charts)'],
-  ]), 'research_engine'));
-  root.append(card('Environments', kv([
-    ['Trennung', data.note],
-    ['Internal Paper / Demo / Testnet', 'getrennte Konten — nie zusammengeführt'],
-  ]), 'paper_engine'));
+  try {
+    const pol = await api.get('/risk/policy');
+    rp.append(el('div', { innerHTML: kv([
+      ['Risk-Policy', pol.status === 'NOT_CONFIGURED'
+        ? 'NOT_CONFIGURED' : `${pol.status} (nicht Live-bestaetigt)`],
+      ['Effektive Limits', pol.status === 'NOT_CONFIGURED' ? '—'
+        : `Leverage ≤ ${pol.effective_limits.max_leverage ?? '?'} · Risk/Trade ${pol.effective_limits.risk_per_trade_pct ?? '?'}`],
+    ]).outerHTML }));
+  } catch (e) {
+    rp.append(el('div', { innerHTML: kv([['Risk-Policy', badge('UNKNOWN')]]).outerHTML }));
+  }
+  root.append(el('div', { class: 'ict-card dash-area' }, [
+    el('h3', {}, ['Risk & Protection']), rp,
+    el('div', { class: 'ict-row' }, [goBtn('risk', 'Risk Management'),
+      goBtn('killswitch', 'Kill Switch')]),
+  ]));
+
+  // Seitenkopf zuletzt nach oben setzen (Status = Health-Gesamt)
+  root.prepend(pageHeader('Dashboard',
+    'Operative Übersicht — System, Marktdaten, Accounts, Portfolio und Schutz auf einen Blick.',
+    health ? badge(health.overall) : badge('UNKNOWN')));
 }
 
 async function renderHealth(root) {
+  root.prepend(pageHeader('System Health',
+    'Gesamtzustand und Komponenten. Technische Diagnosen bei Bedarf aufklappbar.',
+    ''));
   let data = null;
   try { data = await api.get('/system-health'); } catch (e) {
     root.append(el('div', { class: 'ict-banner hard' }, [`[ERROR] Health nicht abrufbar: ${e.message}`]));
@@ -144,7 +237,7 @@ async function renderHealth(root) {
     ['Regel', data.aggregation_rule || 'NOT_AVAILABLE'],
     ['Zeitstempel', data.updated_at || data.ts],
   ]), 'system_health'));
-  // Service-Grid (§5): 11 Komponenten als eigene Karten mit Status-Badge
+  // Technische Diagnosen: aufklappbar (Hauptseite zeigt nur den Kurzstatus)
   const grid = el('div', { class: 'ict-grid3' }, []);
   for (const [name, c] of Object.entries(data.checks || {})) {
     const body = el('div', {}, [
@@ -163,6 +256,9 @@ async function renderHealth(root) {
 }
 
 async function renderKillSwitch(root) {
+  root.prepend(pageHeader('Kill Switch',
+    'Notabschaltung: aktueller Zustand, Scope, Grund und verfügbare Aktion. Audit-Historie separat.',
+    ''));
   let data = null;
   try { data = await api.get('/kill-switch/status'); } catch (e) {
     root.append(el('div', { class: 'ict-banner hard' }, [`Kill-Switch-Status nicht abrufbar: ${e.message}`]));
@@ -182,17 +278,18 @@ async function renderKillSwitch(root) {
           ? `${s.last_change.ts} (${s.last_change.action}, ${s.last_change.reason || 'kein Grund'})`
           : s.last_change}`])
     : [['Status', 'EMPTY — keine Scopes belegt']]), 'kill_switch'));
-  root.append(card('Hinweis', kv([['Entkopplung',
-    'NORMAL bedeutet NICHT, dass Risk Engine/Market Data/Execution betriebsbereit sind (siehe System Health)']]),
-  'kill_switch'));
+  root.append(detailsBlock('Hinweis: Zustände sind entkoppelt',
+    kv([['Entkopplung',
+      'NORMAL bedeutet NICHT, dass Risk Engine/Market Data/Execution betriebsbereit sind (siehe System Health)']])));
   // Audit-Historie (echt aus dem Backend)
   try {
     const audit = await api.get('/kill-switch/audit');
     const entries = audit.entries || [];
-    root.append(card(`Audit-Historie (${entries.length})`, kv(entries.length
-      ? entries.slice(-15).reverse().map((e) => [`${e.ts} · ${e.action}`,
-          `actor=${e.actor} · ${e.prev}→${e.new} · ${e.scope}${e.key ? ':' + e.key : ''} · ${e.reason || 'kein Grund'}`])
-      : [['Einträge', 'EMPTY']]), 'kill_switch'));
+    root.append(detailsBlock(`Audit-Historie (${entries.length} Einträge)`,
+      kv(entries.length
+        ? entries.slice(-15).reverse().map((e) => [`${e.ts} · ${e.action}`,
+            `actor=${e.actor} · ${e.prev}→${e.new} · ${e.scope}${e.key ? ':' + e.key : ''} · ${e.reason || 'kein Grund'}`])
+        : [['Einträge', 'EMPTY']])));
   } catch (e) {
     root.append(el('div', { class: 'ict-banner' }, [`[ERROR] Audit: ${e.message}`]));
   }
@@ -225,6 +322,9 @@ async function renderKillSwitch(root) {
 }
 
 async function renderResearch(root) {
+  root.prepend(pageHeader('Research & Signals',
+    'Dokumentierte Ergebnisse und gespeicherte Research-Runs. Ergebnis, Sicherheit, Stichprobe und Signalstatus sind getrennt ausgewiesen.',
+    ''));
   // Dokumentierter AP-3.0-Befund: ausdruecklich KEIN DB-Stand (§4).
   root.append(card('Dokumentierter AP-3.0-Befund (nicht aus der Datenbank rekonstruiert)', kv([
     ['Ergebnis', 'NO_STATISTICALLY_ROBUST_EDGE_FOUND'],
@@ -327,6 +427,9 @@ function secretField(placeholder) {
 }
 
 async function renderExchanges(root) {
+  root.prepend(pageHeader('Exchanges & API',
+    'Profile, Environment und Verbindung. Credential-Eingabe erfolgt einmalig beim Anlegen oder Rotieren.',
+    ''));
   const list = el('div', {});
   const status = el('div', {});
 
@@ -380,8 +483,10 @@ async function renderExchanges(root) {
   });
   root.append(card('Exchange-Profil anlegen', el('div', { class: 'ict-form' }, [
     name, exchange, env, apiKey, secret.row, pass.row, save,
-    el('div', { class: 'ict-banner info' },
-      ['Secrets: AES-256-GCM serverseitig, nie im Browser gespeichert, nie in Logs/URLs. LIVE gesperrt. INTERNAL_PAPER braucht keine Credentials.']),
+    detailsBlock('Sicherheit & Speicherung',
+      kv([['Verschlüsselung', 'AES-256-GCM serverseitig'],
+        ['Browser/Logs', 'Secrets nie im Browser, nie in Logs oder URLs'],
+        ['LIVE', 'gesperrt'], ['INTERNAL_PAPER', 'braucht keine Credentials']])),
     status,
   ]), 'credential_manager'));
 
@@ -556,6 +661,9 @@ async function renderExchanges(root) {
 }
 
 async function renderPaper(root) {
+  root.prepend(pageHeader('Paper Trading',
+    'Interne Simulation (INTERNAL_PAPER): Session, Konto, Orders und Positionen.',
+    ''));
   root.append(card('Environment-Auswahl (§11.1)', kv([
     ['INTERNAL_PAPER', 'Python-Simulation · kein API-Key · regulär bedienbar'],
     ['BYBIT_DEMO', 'Demo-REST + Mainnet-Market-Data · externe Orders GESPERRT (Freigabe fehlt)'],
@@ -743,6 +851,9 @@ async function renderPaper(root) {
 }
 
 async function renderRisk(root) {
+  root.prepend(pageHeader('Risk Management',
+    'Aktive Policy, effektive Limits und Status. Policy-Änderungen erfolgen ausschließlich serverseitig.',
+    ''));
   // Werte ausschließlich aus dem Backend (risk/policy) — KEINE Hardcoded-Defaults.
   let pol = null;
   try { pol = await api.get('/risk/policy'); } catch (e) {
@@ -779,6 +890,9 @@ async function renderRisk(root) {
 }
 
 async function renderPortfolio(root) {
+  root.prepend(pageHeader('Portfolio & Orders',
+    'Account-Kennzahlen zuerst, danach offene Positionen und Orders.',
+    ''));
   // §4: Account-ID wird ueber die Session aufgeloest (KEINE hardcodierte
   // ID im Frontend) — dieselbe Konto-Quelle wie Paper Trading.
   let session = null;
@@ -829,6 +943,7 @@ async function renderPortfolio(root) {
 }
 
 function renderPlaceholder(root, title, note) {
+  root.prepend(pageHeader(title, note, ''));
   root.append(card(title, kv([['Status', 'Backend-Daten in dieser Ansicht nicht verdrahtet'],
     ['Hinweis', note]]), 'ict-quant'));
 }
@@ -909,7 +1024,10 @@ export async function mount(root) {
   const pill = el('div', { id: 'ict-ks-pill', class: 'ict-killswitch-pill normal' }, ['…']);
   const logout = el('button', { class: 'ict-btn ghost', id: 'ict-logout' }, ['Logout']);
   logout.onclick = async () => { try { await api.logout(); } catch { /* */ } mount(root); };
+  const burger = el('button', { class: 'ict-burger', id: 'ict-burger',
+    'aria-label': 'Navigation' }, ['☰']);
   const top = el('div', { class: 'ict-topbar' }, [
+    burger,
     el('div', { class: 'brand' }, ['ICT QUANT',
       el('span', { class: 'brand-sub' }, ['Command Center'])]),
     el('div', { class: 'ict-topbar-right' }, [
@@ -925,6 +1043,9 @@ export async function mount(root) {
 
   // ---------- Asset Universe (AP-6 §2): Python-Registry, READ-ONLY ----------
 async function renderAssetUniverse(root) {
+  root.prepend(pageHeader('Asset Universe',
+    'Instrumente der Python-Registry (READ-ONLY). Suche und Filter zuerst, Details nach Auswahl.',
+    ''));
   const st = { search: '', market: '', active: '', sort: 'symbol', dir: 1 };
   const tableBox = el('div', {});
   const detailBox = el('div', {});
@@ -943,7 +1064,7 @@ async function renderAssetUniverse(root) {
   active.addEventListener('change', () => { st.active = active.value; refresh(); });
   root.append(card('Instrument-Registry (READ-ONLY)', el('div', { class: 'ict-form' }, [
     el('div', { class: 'ict-row' }, [search, market, active]),
-    el('div', { class: 'ict-banner info' },
+    detailsBlock('Klassifikation (Methodik)',
       ['Klassifikation ausschließlich aus der Registry (market_type/product_type/contract_type) — nie aus Symbolnamen abgeleitet. Bybit-TradFi-Perpetuals bleiben als perpetual/contract_type gekennzeichnet.']),
     tableBox, detailBox,
   ]), 'paper_engine'));
@@ -1071,6 +1192,9 @@ const CTX_LABELS = {
 };
 
 async function renderIctContext(root) {
+  root.prepend(pageHeader('ICT Context',
+    'Marktstruktur-Komponenten (BOS/MSS, Liquidität, FVG, CISD) in kompakter Übersicht.',
+    ''));
   const box = el('div', {});
   const exchange = el('input', { type: 'text', placeholder: 'Exchange', autocomplete: 'off' });
   exchange.value = 'bybit';
@@ -1134,7 +1258,7 @@ async function renderIctContext(root) {
 
   root.append(card('ICT Context abrufen (AP-2.0H, READ-ONLY)', el('div', { class: 'ict-form' }, [
     el('div', { class: 'ict-row' }, [exchange, instrument, marketType, timeframe, asOf, loadBtn, mtfBtn]),
-    el('div', { class: 'ict-banner info' },
+    detailsBlock('Methodische Einschränkung (CURRENT_STATE_ONLY)',
       ['MS-Bereich ist CURRENT_STATE_ONLY (§7.4) — keine historische Statusrekonstruktion. Es werden nur Ereignisse mit confirmed_at ≤ as_of verwendet (confirmed_at-Regel).']),
     box,
   ]), 'research_engine'));
@@ -1154,21 +1278,50 @@ const renderers = {
   };
 
   async function show(id) {
-    [...nav.children].forEach((b) => b.classList.toggle('active', b.dataset.id === id));
+    if (!renderers[id]) id = 'overview';
+    nav.querySelectorAll('[data-id]').forEach((b) =>
+      b.classList.toggle('active', b.dataset.id === id));
+    // aktive Gruppe markieren (Haupt- UND Unterpunkt eindeutig)
+    nav.querySelectorAll('[data-group]').forEach((g) =>
+      g.classList.toggle('has-active', !!g.querySelector('.active')));
+    if (location.hash !== '#' + id) {
+      history.replaceState(null, '', '#' + id);   // Reload behaelt die Route
+    }
+    nav.classList.remove('open');   // Mobile-Drawer schliessen
     page.innerHTML = '';
-    page.className = 'ict-page' + (['killswitch', 'exchanges'].includes(id) ? ' wide' : '');
+    page.className = 'ict-page' + (id === 'overview' ? ' dash' : '')
+      + (['killswitch', 'exchanges'].includes(id) ? ' wide' : '');
     await (renderers[id] || renderPlaceholder)(page);
     setPill();
   }
+  window.addEventListener('hashchange', () =>
+    show((location.hash || '#overview').slice(1)));
 
-  for (const [id, label] of PAGES) {
-    const b = el('button', { 'data-id': id }, [label]);
-    b.onclick = () => show(id);
-    nav.append(b);
+  // Phase 5: sieben Hauptgruppen — Desktop kompakte Sidebar, Mobile Drawer
+  // mit ausklappbaren Gruppen. Alle 12 Seiten bleiben direkt erreichbar.
+  for (const [gid, glabel, items] of NAV_GROUPS) {
+    const group = el('div', { class: 'ict-navgroup', 'data-group': gid });
+    const head = el('button', { class: 'ict-navgroup-head' }, [glabel,
+      el('span', { class: 'ict-navgroup-arrow' }, ['▾'])]);
+    const listBox = el('div', { class: 'ict-navgroup-items' });
+    for (const [id, label] of items) {
+      const b = el('button', { 'data-id': id }, [label]);
+      b.onclick = () => show(id);
+      listBox.append(b);
+    }
+    // Einzelpunkt-Gruppen: Gruppenkopf direkt navigierbar
+    if (items.length === 1) {
+      head.onclick = () => show(items[0][0]);
+    } else {
+      head.onclick = () => group.classList.toggle('collapsed');
+    }
+    group.append(head, listBox);
+    nav.append(group);
   }
+  burger.onclick = () => nav.classList.toggle('open');
   app.append(top, body);
   root.append(app);
-  show('overview');
+  show((location.hash || '#overview').slice(1));   // Direktaufruf + Reload
 
   // AP-6.0 §3.1: ICT-Overlays an den NATIVEN Wickline Chart Manager haengen
   import('./chart-extension.js').then((m) => m.registerIctExtension())

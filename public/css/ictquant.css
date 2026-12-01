@@ -68,7 +68,12 @@ body:has(> #ict-root) { display: block !important; }
 /* --- §6.1/§17.5 MAIN CONTENT --------------------------------------- */
 #ict-root .ict-page {
   padding: 14px; display: grid; gap: 12px; align-content: start;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  /* Karten grundsätzlich volle Breite — keine schmalen Spalten;
+     das Dashboard nutzt eigene Kachel-Spalten (.dash). */
+  grid-template-columns: 1fr;
+}
+#ict-root .ict-page.dash {
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
 }
 #ict-root .ict-page.wide { grid-template-columns: 1fr; }
 #ict-root .ict-card {
@@ -208,13 +213,15 @@ body:has(> #ict-root) { display: block !important; }
 }
 @media (max-width: 820px) {
   #ict-root .ict-body { flex-direction: column; }
+  /* Phase 5: mobile Navigation als Drawer mit ausklappbaren Gruppen */
   #ict-root .ict-nav {
-    flex-basis: auto; width: 100%; flex-direction: row;
-    overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--ict-border);
+    position: fixed; top: 0; left: 0; bottom: 0; z-index: 40;
+    width: min(78vw, 280px); flex-basis: auto;
+    transform: translateX(-102%); transition: transform .18s ease;
+    box-shadow: 0 0 24px rgba(0, 0, 0, .55);
   }
-  #ict-root .ict-nav button { white-space: nowrap; border-left: 0;
-    border-bottom: 3px solid transparent; }
-  #ict-root .ict-nav button.active { border-left: 0; border-bottom-color: var(--ict-accent); }
+  #ict-root .ict-nav.open { transform: none; }
+  #ict-root .ict-burger { display: inline-flex; }
   #ict-root .ict-page { grid-template-columns: 1fr; }
   #ict-root .ict-chart-host { height: 360px; }
 }
@@ -222,4 +229,55 @@ body:has(> #ict-root) { display: block !important; }
   #ict-root .ict-topbar { height: auto; flex-wrap: wrap; padding: 6px 10px; }
   #ict-root .ict-topbar-right { flex-wrap: wrap; }
   #ict-root .ict-chart-host { height: 280px; }
+}
+
+/* --- Phase 5/6: Navigationsgruppen, Seitenkopf, Details, Dashboard ---- */
+#ict-root .ict-burger {
+  display: none; background: transparent; color: var(--ict-accent);
+  border: 1px solid var(--ict-border); border-radius: 4px;
+  font-size: 16px; line-height: 1; padding: 4px 8px; cursor: pointer;
+}
+#ict-root .ict-navgroup { display: flex; flex-direction: column; gap: 2px;
+  margin-bottom: 8px; }
+#ict-root .ict-navgroup-head {
+  background: transparent; border: 0; color: var(--ict-muted);
+  font-size: 10px; letter-spacing: .9px; text-transform: uppercase;
+  padding: 6px 10px 2px; cursor: pointer; text-align: left;
+  display: flex; justify-content: space-between; align-items: center;
+}
+#ict-root .ict-navgroup.has-active .ict-navgroup-head { color: var(--ict-accent); }
+#ict-root .ict-navgroup-arrow { font-size: 9px; opacity: .7; }
+#ict-root .ict-navgroup.collapsed .ict-navgroup-arrow { transform: rotate(-90deg); }
+#ict-root .ict-navgroup.collapsed .ict-navgroup-items { display: none; }
+#ict-root .ict-navgroup-items { display: flex; flex-direction: column; gap: 2px; }
+
+#ict-root .ict-pagehead {
+  grid-column: 1 / -1; display: flex; justify-content: space-between;
+  align-items: flex-start; gap: 12px; padding: 2px 2px 6px;
+  border-bottom: 1px solid var(--ict-border); margin-bottom: 2px;
+}
+#ict-root .ict-pagehead h2 { margin: 0; font-size: 18px; color: var(--ict-text); }
+#ict-root .ict-pagesub { margin: 4px 0 0; color: var(--ict-muted); font-size: 12px;
+  max-width: 72ch; }
+#ict-root .ict-pagehead-status { white-space: nowrap; font-size: 13px; }
+
+#ict-root .ict-details {
+  border: 1px solid var(--ict-border); border-radius: 6px;
+  padding: 8px 10px; background: rgba(255, 255, 255, .015);
+}
+#ict-root .ict-details summary {
+  cursor: pointer; color: var(--ict-muted); font-size: 12px;
+  letter-spacing: .4px;
+}
+#ict-root .ict-details[open] summary { color: var(--ict-accent); margin-bottom: 6px; }
+#ict-root .ict-details .ict-kv { font-size: 12px; }
+
+#ict-root .dash-area { display: flex; flex-direction: column; gap: 8px; }
+#ict-root .dash-area .ict-row { margin-top: auto; }
+#ict-root .ict-banner.okline { color: var(--ict-muted); border-color: var(--ict-border); }
+#ict-root .ict-grid2 { grid-column: 1 / -1; display: grid; gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+/* Burger NUR mobil — nach der Basisregel, sonst ueberschreibt diese das Media-Query */
+@media (max-width: 820px) {
+  #ict-root .ict-burger { display: inline-flex; }
 }
