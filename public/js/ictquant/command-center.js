@@ -516,9 +516,10 @@ async function renderPaper(root) {
   // UI aktualisiert sich NUR nach bestätigtem Backend-Zustand.
   const controls = el('div', { class: 'ict-row' }, []);
   const statusBox = el('div', {});
+  const alertBox = el('div', {});   // ueberlebt refresh() (Fehler sichtbar)
   const dataBox = el('div', {});
   root.append(card('Session-Steuerung (INTERNAL_PAPER)',
-    el('div', {}, [controls, statusBox]), 'paper_engine'));
+    el('div', {}, [alertBox, controls, statusBox]), 'paper_engine'));
   root.append(dataBox);   // eigene Karten: Account / Orders / Positionen
   root.append(card('Hinweis §11.4', kv([
     ['Externe Orders', 'Demo/Testnet gesperrt bis gesonderte Nutzerfreigabe'],
@@ -558,6 +559,11 @@ async function renderPaper(root) {
         ['Startzeit', current.started_at || 'NOT_AVAILABLE'],
         ['Laufzeit', current.runtime || 'NOT_AVAILABLE'],
         ['Stoppzeit', current.stopped_at || 'NOT_AVAILABLE'],
+        ['Recovery-Status', current.state === 'RECOVERY_REQUIRED'
+          ? 'RECOVERY_REQUIRED — keine neuen Entries bis zur Recovery'
+          : current.state === 'RECONCILIATION_REQUIRED'
+            ? 'RECONCILIATION_REQUIRED — Daten unklar (fail-closed)'
+            : 'keine Recovery nötig'],
         ['Letzter Heartbeat', current.last_heartbeat],
         ['Letzter Engine-Zyklus', current.last_engine_cycle],
         ['Konto', current.account_id],
@@ -634,13 +640,29 @@ async function renderPaper(root) {
     // Buttons NUR passend zum tatsächlichen State aktiv
     const st = current ? current.state : null;
     controls.innerHTML = '';
+    if (st === 'RECOVERY_REQUIRED' || st === 'RECONCILIATION_REQUIRED') {
+      // Recovery: erst Backend-Pruefung, dann manueller Start (§3)
+      controls.append(mkBtn('Recovery durchführen (autorisiert)', true, async () => {
+        statusBox.prepend(el('div', { class: 'ict-banner info' }, ['[LOADING] RECOVERING …']));
+        try {
+          const r = await api.post(`/paper-sessions/${current.session_id}/recover`, {});
+          statusBox.prepend(el('div', { class: 'ict-banner' + (r.reconciled ? ' info' : '') },
+            [`Reconciliation: ${r.status} — ${r.reconciled
+              ? 'konsistent (manueller Start erforderlich)'
+              : 'UNKLAR (fail-closed): ' + (r.problems || []).join(' · ')}`]));
+        } catch (e) {
+          statusBox.prepend(el('div', { class: 'ict-banner' }, [`[ERROR] Recovery: ${e.message}`]));
+        }
+        await refresh();
+      }));
+    }
     controls.append(
       mkBtn('Create Session', true, () => act(() =>
         api.post('/paper-sessions', {
           environment: 'INTERNAL_PAPER', instruments: ['BTCUSDT'],
           timeframes: ['5m'], initial_equity: '10000',
         }))),
-      mkBtn('Start', ['READY', 'CONFIGURED'].includes(st), () =>
+      mkBtn('Start', ['READY', 'CONFIGURED', 'PAUSED'].includes(st), () =>
         act(() => api.post(`/paper-sessions/${current.session_id}/start`, {}))),
       mkBtn('Pause', st === 'RUNNING', () =>
         act(() => api.post(`/paper-sessions/${current.session_id}/pause`, {}))),
@@ -661,7 +683,7 @@ async function renderPaper(root) {
     try {
       await fn();
     } catch (e) {
-      statusBox.prepend(el('div', { class: 'ict-banner' },
+      alertBox.prepend(el('div', { class: 'ict-banner' },
         [`[ERROR] Aktion nicht bestätigt (${e.message}) — Zustand wird neu abgefragt.`]));
     }
     await refresh();

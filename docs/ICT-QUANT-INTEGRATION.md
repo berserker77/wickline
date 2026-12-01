@@ -65,6 +65,15 @@ Vollständiger Bericht: `docs/AP-6.0-WICKLINE-COMMAND-CENTER.md`.
   `body{display:grid}` auf der Command-Center-Seite; Responsive bis
   390 px (Drawer).
 
+## Nachtrag: Paper Persistence & Recovery
+
+Die Paper-Seite zeigt Recovery-Zustaende (RECOVERY_REQUIRED /
+RECONCILIATION_REQUIRED) mit Recovery-Status-Anzeige und
+„Recovery durchfuehren"-Button (autorisiert); Start/Pause/Resume erst
+nach erfolgreicher Backend-Pruefung aktiv. Fehlerbanner ueberleben den
+Refresh (alertBox). Backend bleibt autoritativ, keine optimistischen
+Statuswechsel.
+
 ## Nachtrag: Finale UI-Konsolidierung
 
 Overview als Dashboard (Health/Accounts/Risk/Kill Switch/Market Data),
