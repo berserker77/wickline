@@ -65,6 +65,20 @@ Vollständiger Bericht: `docs/AP-6.0-WICKLINE-COMMAND-CENTER.md`.
   `body{display:grid}` auf der Command-Center-Seite; Responsive bis
   390 px (Drawer).
 
+## Nachtrag: Asset Universe & ICT Context
+
+Asset Universe zeigt die echte Python-Instrument-Registry (2.217
+Instrumente) mit Suche/Filter/Sortierung/Scrolltabelle/Detail
+(Datenverfügbarkeit aus ict_events). Klassifikation kommt nur aus
+Registry-Feldern. ICT Context bindet AP-2.0H an: Auswahl
+Exchange/Instrument/Market-Typ/Timeframe/as_of, Gruppen
+(Market Structure als CURRENT_STATE_ONLY gekennzeichnet, Liquidity,
+Sweeps, Displacement, CISD, FVG, Premium/Discount, Dealing Ranges,
+Fractals) mit Status/Zeitstempeln/completeness; MTF über die
+Backend-Aggregation (`/context/mtf`, Sektionen je Timeframe). Zustände
+LOADING/READY/EMPTY/ERROR/NOT_AVAILABLE getrennt; `confirmed_at`-Regel
+sichtbar. `/context` erhielt die bestehende Auth (Rolle read).
+
 ## Nachtrag: Research & Signals (AP-3.0)
 
 Die Seite zeigt den dokumentierten AP-3.0-Befund klar als

@@ -721,17 +721,232 @@ export async function mount(root) {
   const page = el('div', { class: 'ict-page', id: 'ict-page' });
   const body = el('div', { class: 'ict-body' }, [nav, el('div', { class: 'ict-main' }, [page])]);
 
-  const renderers = {
+  // ---------- Asset Universe (AP-6 §2): Python-Registry, READ-ONLY ----------
+async function renderAssetUniverse(root) {
+  const st = { search: '', market: '', active: '', sort: 'symbol', dir: 1 };
+  const tableBox = el('div', {});
+  const detailBox = el('div', {});
+  const search = el('input', { type: 'text', placeholder: 'Symbol suchen (z.B. BTCUSDT)', autocomplete: 'off' });
+  const market = el('select', {}, []);
+  market.append(el('option', { value: '' }, ['Markt-Typ: alle']));
+  for (const v of ['perpetual', 'spot', 'futures', 'option', 'stock', 'forex', 'cfd', 'index', 'commodity', 'metal']) {
+    market.append(el('option', { value: v }, [v]));
+  }
+  const active = el('select', {}, []);
+  for (const v of [['', 'Status: alle'], ['1', 'aktiv'], ['0', 'inaktiv']]) {
+    active.append(el('option', { value: v[0] }, [v[1]]));
+  }
+  search.addEventListener('input', () => { st.search = search.value.trim().toUpperCase(); refresh(); });
+  market.addEventListener('change', () => { st.market = market.value; refresh(); });
+  active.addEventListener('change', () => { st.active = active.value; refresh(); });
+  root.append(card('Instrument-Registry (READ-ONLY)', el('div', { class: 'ict-form' }, [
+    el('div', { class: 'ict-row' }, [search, market, active]),
+    el('div', { class: 'ict-banner info' },
+      ['Klassifikation ausschließlich aus der Registry (market_type/product_type/contract_type) — nie aus Symbolnamen abgeleitet. Bybit-TradFi-Perpetuals bleiben als perpetual/contract_type gekennzeichnet.']),
+    tableBox, detailBox,
+  ]), 'paper_engine'));
+
+  let all = null;
+  async function refresh() {
+    tableBox.innerHTML = '';
+    if (!all) {
+      tableBox.append(el('div', { class: 'ict-banner info' }, ['[LOADING] Registry wird geladen …']));
+      try { all = (await api.get('/ict/instruments')).instruments || []; }
+      catch (e) {
+        tableBox.innerHTML = '';
+        tableBox.append(el('div', { class: 'ict-banner' }, [`[ERROR] Registry nicht abrufbar (${e.message}).`]));
+        return;
+      }
+      const types = [...new Set(all.map((i) => i.market_type))].sort();
+      for (const v of types) market.append(el('option', { value: v }, [v]));
+    }
+    if (!all.length) {
+      tableBox.append(el('div', { class: 'ict-banner info' }, ['EMPTY — keine Instrumente in der Registry.']));
+      return;
+    }
+    let rows = all.filter((i) =>
+      (!st.search || i.symbol.includes(st.search)) &&
+      (!st.market || i.market_type === st.market) &&
+      (st.active === '' || String(Number(i.active)) === st.active));
+    rows.sort((a, b) => {
+      const k = st.sort;
+      const av = a[k] ?? '', bv = b[k] ?? '';
+      return (av > bv ? 1 : av < bv ? -1 : 0) * st.dir;
+    });
+    tableBox.append(el('div', { class: 'ict-banner info' },
+      [`[READY] ${rows.length} von ${all.length} Instrumenten.`]));
+    const scroll = el('div', { style: 'max-height:420px;overflow:auto' }, []);
+    const head = el('div', { class: 'ict-row' }, []);
+    for (const [k, label] of [['symbol', 'Symbol'], ['instrument_id', 'ID'], ['exchange_id', 'Exch'],
+        ['market_type', 'Markt-Typ'], ['product_type', 'Produkt'], ['contract_type', 'Kontrakt'],
+        ['base_asset', 'Base'], ['quote_asset', 'Quote'], ['active', 'Status']]) {
+      const b = el('button', { class: 'ict-btn' }, [label + (st.sort === k ? (st.dir > 0 ? ' ▲' : ' ▼') : '')]);
+      b.addEventListener('click', () => {
+        if (st.sort === k) st.dir = -st.dir; else { st.sort = k; st.dir = 1; }
+        refresh();
+      });
+      head.append(b);
+    }
+    scroll.append(head);
+    for (const i of rows.slice(0, 400)) {
+      const row = el('div', { class: 'ict-row' }, []);
+      const info = el('div', {}, [kv([
+        ['Symbol', i.symbol], ['Instrument-ID', i.instrument_id],
+        ['Exchange-ID', i.exchange_id ?? 'NOT_AVAILABLE'],
+        ['Markt-Typ', i.market_type], ['Produkt', i.product_type || 'NOT_AVAILABLE'],
+        ['Kontrakt', i.contract_type || 'NOT_AVAILABLE'],
+        ['Base/Quote', `${i.base_asset || 'NOT_AVAILABLE'} / ${i.quote_asset || 'NOT_AVAILABLE'}`],
+        ['Tick/Lot', `${i.tick_size} / ${i.lot_size}`],
+        ['Status', i.active ? 'aktiv' : 'inaktiv'],
+      ])]);
+      const open = el('button', { class: 'ict-btn' }, ['Details (Datenverfügbarkeit)']);
+      open.addEventListener('click', async () => {
+        detailBox.innerHTML = '';
+        detailBox.append(el('div', { class: 'ict-banner info' }, ['[LOADING] Detail …']));
+        try {
+          const d = await api.get(`/ict/instruments/${i.instrument_id}`);
+          detailBox.innerHTML = '';
+          detailBox.append(card(`Detail ${d.symbol} (ID ${d.instrument_id})`, kv([
+            ['Datenarten', (d.data_types || []).join(', ') || 'NOT_AVAILABLE'],
+            ['Verfügbare Timeframes', (d.available_timeframes || []).map(
+              (t) => `${t.timeframe}: ${t.n_events} Events (${t.first_event || '?'} → ${t.last_event || '?'})`
+            ).join(' · ') || 'EMPTY — keine bestätigten ICT-Events'],
+          ]), 'paper_engine'));
+        } catch (e) {
+          detailBox.innerHTML = '';
+          detailBox.append(el('div', { class: 'ict-banner' }, [`[ERROR] Detail: ${e.message}`]));
+        }
+      });
+      row.append(info, open);
+      scroll.append(row);
+    }
+    if (rows.length > 400) {
+      scroll.append(el('div', { class: 'ict-banner info' }, ['Ausschnitt: erste 400 Zeilen — Suche eingrenzen.']));
+    }
+    tableBox.append(scroll);
+  }
+  await refresh();
+}
+
+// ---------- ICT Context (AP-6 §3/4): AP-2.0H Engine, READ-ONLY ----------
+function ctxValue(v) {
+  if (v === null || v === undefined) return 'NOT_AVAILABLE';
+  if (typeof v === 'object') return JSON.stringify(v);
+  return String(v);
+}
+
+function ctxGroup(title, obj, opts = {}) {
+  const body = el('div', {});
+  const rows = [];
+  for (const [k, v] of Object.entries(obj || {})) {
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      rows.push([k, '']);
+      for (const [k2, v2] of Object.entries(v)) rows.push(['  ' + k2, ctxValue(v2)]);
+    } else if (Array.isArray(v)) {
+      rows.push([k, v.length ? `${v.length} Einträge` : 'EMPTY']);
+      for (const item of v.slice(0, 8)) rows.push(['  •', ctxValue(item)]);
+      if (v.length > 8) rows.push(['  …', `+${v.length - 8} weitere`]);
+    } else {
+      rows.push([k, ctxValue(v)]);
+    }
+  }
+  body.append(el('div', {}, [kv(rows)]));
+  return card(title + (opts.cso ? ' — CURRENT_STATE_ONLY (keine historische Statusrekonstruktion)' : ''), body, 'research_engine');
+}
+
+const CTX_LABELS = {
+  identity: ['Identität', false],
+  market_structure: ['Market Structure (BOS/MSS)', true],
+  liquidity: ['Liquidity (EQH/EQL, Pools)', false],
+  sweeps: ['Sweeps/Reclaims/Touches', false],
+  displacement: ['Displacement', false],
+  cisd: ['CISD', false],
+  fvg: ['Fair Value Gaps', false],
+  premium_discount: ['Premium/Discount (Dealing Ranges)', false],
+  dealing_ranges: ['Dealing Ranges', false],
+  fractals: ['Fractals', false],
+  digest: ['Context-Digest', false],
+};
+
+async function renderIctContext(root) {
+  const box = el('div', {});
+  const exchange = el('input', { type: 'text', placeholder: 'Exchange', autocomplete: 'off' });
+  exchange.value = 'bybit';
+  const instrument = el('input', { type: 'text', placeholder: 'Instrument (Symbol)', autocomplete: 'off' });
+  instrument.value = 'BTCUSDT';
+  const marketType = el('select', {}, []);
+  for (const v of ['perpetual', 'spot']) marketType.append(el('option', { value: v }, [v]));
+  const timeframe = el('select', {}, []);
+  for (const v of ['1m', '5m', '15m', '1h', '4h']) timeframe.append(el('option', { value: v }, [v]));
+  timeframe.value = '5m';
+  const asOf = el('input', { type: 'datetime-local', step: '1' });
+  const now = new Date(Date.now() - new Date().getTimezoneOffset() * 60000);
+  asOf.value = now.toISOString().slice(0, 19);
+  const loadBtn = el('button', { class: 'ict-btn' }, ['Context laden']);
+  const mtfBtn = el('button', { class: 'ict-btn' }, ['MTF Context laden (1m,5m,15m)']);
+
+  const load = async (mtf) => {
+    box.innerHTML = '';
+    box.append(el('div', { class: 'ict-banner info' }, ['[LOADING] Context wird berechnet …']));
+    const asOfIso = new Date(asOf.value).toISOString();
+    const base = `/context${mtf ? '/mtf' : ''}?exchange=${encodeURIComponent(exchange.value)}` +
+      `&instrument=${encodeURIComponent(instrument.value)}&market_type=${encodeURIComponent(marketType.value)}` +
+      `&as_of=${encodeURIComponent(asOfIso)}&max_events_per_family=50`;
+    const url = base + (mtf ? '&timeframes=1m,5m,15m' : `&timeframe=${encodeURIComponent(timeframe.value)}`);
+    let data;
+    try { data = await api.get(url); }
+    catch (e) {
+      box.innerHTML = '';
+      const code = (e.message.match(/\[(\d{3})\]/) || [])[1];
+      box.append(el('div', { class: 'ict-banner' },
+        [`[ERROR] ${code === '422' ? 'Anfrage abgelehnt (422 — Instrument/Zeitpunkt nicht zulässig)' : `Context nicht abrufbar (${e.message})`}. Kein leerer Context als Erfolg ausgegeben.`]));
+      return;
+    }
+    box.innerHTML = '';
+    if (!data || !Object.keys(data).length) {
+      box.append(el('div', { class: 'ict-banner info' }, ['EMPTY — leere Context-Antwort.']));
+      return;
+    }
+    box.append(el('div', { class: 'ict-banner info' },
+      [`[READY] Context für ${exchange.value}:${instrument.value} (${marketType.value}) · as_of ${asOfIso}` +
+       (data.temporal_note ? ` · ${data.temporal_note}` : '')]));
+    if (mtf) {
+      // MTF-Vertrag: { contexts: { "1m": {...}, "5m": {...} }, cross_timeframe_notes }
+      box.append(el('div', { class: 'ict-banner info' },
+        [`Instrument-ID ${data.instrument_id ?? 'NOT_AVAILABLE'} · ${data.symbol ?? ''} · as_of ${data.as_of ?? asOfIso}` +
+         (data.cross_timeframe_notes ? ` · ${JSON.stringify(data.cross_timeframe_notes)}` : '')]));
+      for (const [tf, ctx] of Object.entries(data.contexts || {})) {
+        box.append(el('h3', {}, [`Timeframe ${tf}`]));
+        for (const [key, [label, cso]] of Object.entries(CTX_LABELS)) {
+          if (ctx[key] !== undefined) box.append(ctxGroup(label, ctx[key], { cso }));
+        }
+      }
+    } else {
+      for (const [key, [label, cso]] of Object.entries(CTX_LABELS)) {
+        if (data[key] !== undefined) box.append(ctxGroup(label, data[key], { cso }));
+      }
+    }
+  };
+  loadBtn.addEventListener('click', () => load(false));
+  mtfBtn.addEventListener('click', () => load(true));
+
+  root.append(card('ICT Context abrufen (AP-2.0H, READ-ONLY)', el('div', { class: 'ict-form' }, [
+    el('div', { class: 'ict-row' }, [exchange, instrument, marketType, timeframe, asOf, loadBtn, mtfBtn]),
+    el('div', { class: 'ict-banner info' },
+      ['MS-Bereich ist CURRENT_STATE_ONLY (§7.4) — keine historische Statusrekonstruktion. Es werden nur Ereignisse mit confirmed_at ≤ as_of verwendet (confirmed_at-Regel).']),
+    box,
+  ]), 'research_engine'));
+}
+
+const renderers = {
     overview: renderOverview, health: renderHealth,
     killswitch: renderKillSwitch, research: renderResearch,
     exchanges: renderExchanges, paper: renderPaper,
     portfolio: renderPortfolio, risk: renderRisk,
     markets: async (r) => { const m = await import('./markets-page.js'); await m.renderMarkets(r, api); },
 
-    universe: (r) => renderPlaceholder(r, 'Asset Universe',
-      'Instrument Browser zeigt die Python-Instrument-Registry (§8). Klassifikation nie aus Symbolnamen ableiten.'),
-    context: (r) => renderPlaceholder(r, 'ICT Context',
-      'AP-2.0H Context Engine — MS-Bereich ist CURRENT_STATE_ONLY (§7.4), keine historische Statusrekonstruktion.'),
+    universe: renderAssetUniverse,
+    context: renderIctContext,
     settings: (r) => renderPlaceholder(r, 'Settings',
       'Server-URL nicht frei konfigurierbar (kein SSRF, §4.3); Backend = Same-Origin /api/v1.'),
   };
