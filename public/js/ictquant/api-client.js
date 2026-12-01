@@ -57,6 +57,8 @@ export class IctApiClient {
 
   get(path) { return this._req('GET', path, null, { retry: true }); }
   post(path, body) { return this._req('POST', path, body); }
+  patch(path, body) { return this._req('PATCH', path, body); }
+  delete(path) { return this._req('DELETE', path, null); }
 
   async login(password) {
     const r = await this.post('/auth/login', { password });

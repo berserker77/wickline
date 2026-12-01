@@ -143,37 +143,195 @@ async function renderResearch(root) {
   }
 }
 
+function secretField(placeholder) {
+  // Secret-Feld: Passwort + Show/Hide. Nie in Local/Session Storage.
+  const inp = el('input', { type: 'password', placeholder, autocomplete: 'off' });
+  const btn = el('button', { class: 'ict-btn' }, ['Show']);
+  btn.addEventListener('click', () => {
+    const show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    btn.textContent = show ? 'Hide' : 'Show';
+  });
+  return { row: el('div', { class: 'ict-row' }, [inp, btn]), inp };
+}
+
 async function renderExchanges(root) {
-  let profiles = null;
-  try { profiles = await api.get('/exchange-profiles'); } catch (e) {
-    root.append(el('div', { class: 'ict-banner info' },
-      [`Profile nicht abrufbar (${e.message}) — Backend erreichbar?`]));
-    return;
+  const list = el('div', {});
+  const status = el('div', {});
+
+  // ---------- Profil anlegen (inkl. Credential-Eingabe) ----------
+  const name = el('input', { type: 'text', placeholder: 'Profilname', autocomplete: 'off' });
+  const exchange = el('select', {}, []);
+  for (const opt of [['bybit', 'Bybit'], ['internal', 'Internal']]) {
+    const o = el('option', { value: opt[0] }, [opt[1]]); exchange.append(o);
   }
-  for (const p of profiles.profiles || []) {
-    root.append(card(p.name, kv([
-      ['Exchange', p.exchange], ['Environment', p.environment],
-      ['Status', p.connection_status], ['Berechtigungen', p.permission_status],
-    ]), 'exchange_manager'));
+  const env = el('select', {}, []);
+  for (const opt of [['BYBIT_DEMO', 'BYBIT_DEMO'], ['BYBIT_TESTNET', 'BYBIT_TESTNET'],
+                     ['LIVE', 'LIVE — GESPERRT']]) {
+    const o = el('option', { value: opt[0] }, [opt[1]]);
+    if (opt[0] === 'LIVE') o.disabled = true;      // gesperrt, nicht waehlbar
+    env.append(o);
   }
-  // Credential-Formular (§10.3): Secret NUR an die geschützte API, danach leeren
   const apiKey = el('input', { type: 'text', placeholder: 'API Key', autocomplete: 'off' });
-  const apiSecret = el('input', { type: 'password', placeholder: 'API Secret', autocomplete: 'off' });
-  const profileId = el('input', { type: 'text', placeholder: 'Connection Profile ID' });
-  const save = el('button', { class: 'ict-btn' }, ['Credential speichern (HTTPS, verschlüsselt)']);
-  save.onclick = async () => {
+  const secret = secretField('API Secret');
+  const pass = secretField('Passphrase (optional, nur falls Provider braucht)');
+  const save = el('button', { class: 'ict-btn' }, ['Profil + Credential speichern']);
+  save.addEventListener('click', async () => {
+    status.innerHTML = '';
     try {
-      const r = await api.post('/credentials', {
-        credential_id: 'cr-' + Date.now(),
-        connection_profile_id: profileId.value,
-        api_key: apiKey.value, api_secret: apiSecret.value,
+      const p = await api.post('/exchange-profiles', {
+        connection_profile_id: 'cp-' + Date.now(),
+        exchange: exchange.value, environment: env.value, name: name.value || 'Profil',
       });
-      apiKey.value = ''; apiSecret.value = '';   // Felder sofort leeren
-      alert(`Gespeichert. Maskiert: ${r.api_key_masked}`);
-    } catch (e) { alert(`Verweigert: ${e.message}`); }
+      if (apiKey.value || secret.inp.value) {
+        const r = await api.post('/credentials', {
+          credential_id: 'cr-' + Date.now(),
+          connection_profile_id: p.connection_profile_id,
+          environment: env.value,
+          api_key: apiKey.value, api_secret: secret.inp.value,
+          ...(pass.inp.value ? { passphrase: pass.inp.value } : {}),
+        });
+        // Credential explizit mit dem Profil verknuepfen (keine stillen Zuordnungen)
+        await api.patch(`/exchange-profiles/${p.connection_profile_id}`,
+          { credential_id: r.credential_id });
+        status.append(el('div', { class: 'ict-banner info' },
+          [`Gespeichert (AES-256-GCM, nur Maske): ${r.api_key_masked} — mit Profil verknüpft.`]));
+      } else {
+        status.append(el('div', { class: 'ict-banner info' },
+          ['Profil gespeichert — Credential folgt über die Profil-Karte.']));
+      }
+      // Felder SOFORT leeren (§3)
+      name.value = ''; apiKey.value = ''; secret.inp.value = ''; pass.inp.value = '';
+    } catch (e) {
+      status.append(el('div', { class: 'ict-banner' }, [`[ERROR] ${e.message}`]));
+    }
+    await refresh();
+  });
+  root.append(card('Exchange-Profil anlegen', el('div', { class: 'ict-form' }, [
+    name, exchange, env, apiKey, secret.row, pass.row, save,
+    el('div', { class: 'ict-banner info' },
+      ['Secrets: AES-256-GCM serverseitig, nie im Browser gespeichert, nie in Logs/URLs. LIVE gesperrt. INTERNAL_PAPER braucht keine Credentials.']),
+    status,
+  ]), 'credential_manager'));
+
+  root.append(card('Gespeicherte Profile', list, 'exchange_manager'));
+
+  const refresh = async () => {
+    list.innerHTML = '';
+    let profiles;
+    try { profiles = await api.get('/exchange-profiles'); } catch (e) {
+      list.append(el('div', { class: 'ict-banner' },
+        [`[ERROR] Profile nicht abrufbar (${e.message})`]));
+      return;
+    }
+    const rows = profiles.profiles || [];
+    if (!rows.length) {
+      list.append(el('div', { class: 'ict-banner info' }, ['Keine Profile gespeichert.']));
+      return;
+    }
+    for (const p of rows) {
+      const box = el('div', {});
+      box.append(el('div', {}, [kv([
+        ['Profil', p.name], ['Profil-ID', p.connection_profile_id],
+        ['Exchange', p.exchange], ['Environment', p.environment],
+        ['Verbindungsstatus', p.connection_status],
+        ['Capability-Status', p.last_successful_test === 'NOT_AVAILABLE'
+          ? 'NOT_TESTED' : p.connection_status],
+        ['Letzter Test', p.last_successful_test],
+        ['Credential', p.credential_id
+          ? `zugeordnet (${p.credential_id})` : 'NOT_CONFIGURED'],
+        ['Aktiv', p.active ? 'ja' : 'NEIN (deaktiviert)'],
+        ['Letzter Fehler', p.last_error || 'keiner'],
+      ])]));
+
+      // Credential-Status: NUR Maske (GET gibt nie das Secret zurueck)
+      if (p.credential_id) {
+        const credBtn = el('button', { class: 'ict-btn' }, ['Credential-Status (maskiert)']);
+        credBtn.addEventListener('click', async () => {
+          try {
+            const c = await api.get(`/credentials/${p.credential_id}`);
+            box.append(el('div', {}, [kv([
+              ['API Key (maskiert)', c.api_key_masked ?? 'NOT_AVAILABLE'],
+              ['Key-ID', c.key_id ?? 'NOT_AVAILABLE'],
+              ['Status', c.status ?? 'STORED'],
+            ])]));
+          } catch (e) {
+            box.append(el('div', { class: 'ict-banner' }, [`[ERROR] ${e.message}`]));
+          }
+        });
+        box.append(credBtn);
+      }
+
+      const actions = el('div', { class: 'ict-row' }, []);
+      const act = async (label, fn, danger = false) => {
+        const b = el('button', { class: danger ? 'ict-btn danger' : 'ict-btn' }, [label]);
+        b.addEventListener('click', async () => {
+          try {
+            const r = await fn();
+            status.innerHTML = '';
+            status.append(el('div', { class: 'ict-banner info' }, [`${label}: OK`]));
+            if (r && r.status) {
+              // Echtes Testresultat anzeigen — nie erfunden
+              status.append(el('div', {}, [kv([
+                ['Verbindungstest', r.status],
+                ['Checks', JSON.stringify(r.checks || {})],
+                ['Hinweise', (r.errors || []).join(' · ') || 'keine'],
+              ])]));
+            }
+          } catch (e) {
+            status.innerHTML = '';
+            status.append(el('div', { class: 'ict-banner' }, [`[ERROR] ${label}: ${e.message}`]));
+          }
+          await refresh();
+        });
+        actions.append(b);
+        return b;
+      };
+
+      act('Verbindung testen (READ-ONLY)', () =>
+        api.post(`/exchange-profiles/${p.connection_profile_id}/test`, {}));
+      act('Profil bearbeiten (Name)', async () => {
+        const n = window.prompt('Neuer Profilname:', p.name);
+        if (!n) throw new Error('abgebrochen');
+        return api.patch(`/exchange-profiles/${p.connection_profile_id}`, { name: n });
+      });
+      if (!p.active) {
+        // Reaktivieren nur ueber expliziten PATCH (kein stiller Reset)
+        act('Reaktivieren', () =>
+          api.patch(`/exchange-profiles/${p.connection_profile_id}`, { active: true }));
+      } else {
+        act('Deaktivieren', () =>
+          api.post(`/exchange-profiles/${p.connection_profile_id}/deactivate`, {}), true);
+      }
+      act('Löschen', () => {
+        if (!window.confirm(`Profil ${p.name} wirklich löschen?`)) throw new Error('abgebrochen');
+        return api.delete(`/exchange-profiles/${p.connection_profile_id}`);
+      }, true);
+
+      // Rotation: neue Credentials sicher eingeben (Felder danach leer)
+      const rotKey = el('input', { type: 'text', placeholder: 'Neuer API Key', autocomplete: 'off' });
+      const rotSecret = secretField('Neues API Secret');
+      const rotBtn = el('button', { class: 'ict-btn' }, ['Credentials rotieren']);
+      rotBtn.addEventListener('click', async () => {
+        try {
+          if (!p.credential_id) throw new Error('kein Credential zugeordnet — zuerst speichern');
+          await api.post(`/credentials/${p.credential_id}/rotate`, {
+            api_key: rotKey.value, api_secret: rotSecret.inp.value, actor: 'ui' });
+          rotKey.value = ''; rotSecret.inp.value = '';
+          status.innerHTML = '';
+          status.append(el('div', { class: 'ict-banner info' }, ['Rotation OK — alter Key ersetzt.']));
+        } catch (e) {
+          status.innerHTML = '';
+          status.append(el('div', { class: 'ict-banner' }, [`[ERROR] Rotation: ${e.message}`]));
+        }
+        await refresh();
+      });
+      box.append(el('div', { class: 'ict-row' }, [rotKey, rotSecret.row, rotBtn]));
+      box.append(actions);
+      list.append(box);
+    }
   };
-  root.append(card('API Key Eingabe', el('div', { class: 'ict-form' },
-    [profileId, apiKey, apiSecret, save]), 'credential_manager'));
+  await refresh();
 }
 
 async function renderPaper(root) {

@@ -65,6 +65,20 @@ Vollständiger Bericht: `docs/AP-6.0-WICKLINE-COMMAND-CENTER.md`.
   `body{display:grid}` auf der Command-Center-Seite; Responsive bis
   390 px (Drawer).
 
+## Nachtrag: Exchanges & API (Credential Management)
+
+Die Seite „Exchanges & API" ist vollständig bedienbar: Profil-Editor
+(Name/Exchange/Environment; LIVE gesperrt & nicht wählbar), API-Key-
+Eingabe mit Passwort-Feldern + Show/Hide, Felder werden nach dem
+Speichern geleert, Secrets gehen ausschließlich an die geschützte API
+(nie Local/Session Storage). Gespeicherte Profile zeigen Verbindungs-,
+Capability-, Credential- (maskiert) und Aktivierungsstatus; Aktionen:
+READ-ONLY-Verbindungstest (echtes Resultat inkl. Fehlerhinweis), Profil
+bearbeiten, Credentials rotieren, deaktivieren, löschen (mit
+Bestätigung). `api-client.js` erhielt `patch()`/`delete()`.
+Verantwortlich bleibt ausschließlich das Python-Backend (AES-256-GCM,
+Rollen ADMIN, CSRF).
+
 ## Nachtrag: Internal Paper Trading (AP-6.0 §19.7)
 
 Die Paper-Sektion des Command Centers steuert die Python-Paper-Engine
