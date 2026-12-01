@@ -65,6 +65,16 @@ Vollständiger Bericht: `docs/AP-6.0-WICKLINE-COMMAND-CENTER.md`.
   `body{display:grid}` auf der Command-Center-Seite; Responsive bis
   390 px (Drawer).
 
+## Nachtrag: Finale UI-Konsolidierung
+
+Overview als Dashboard (Health/Accounts/Risk/Kill Switch/Market Data),
+Paper in getrennte Karten (Session/Account/Orders/Positionen), System
+Health als Service-Grid mit Status-Badges; CSS-Status-Vokabular
+(UNKNOWN nie gruen, NOT_CONFIGURED nicht rot), Scrollcontainer mit
+sticky Tabellen-Header, auto-fit-Grids, kontrolliertes ID-Wrapping.
+Responsive-Matrix 6×3 sauber (kein Overflow); Chart-Pipeline
+unverändert.
+
 ## Nachtrag: Risk / Kill Switch / System Health
 
 Risk-Seite zeigt ausschließlich Backend-Werte (`/api/v1/risk/policy`):

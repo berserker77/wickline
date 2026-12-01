@@ -108,6 +108,30 @@ body:has(> #ict-root) { display: block !important; }
 #ict-root .ict-status.warn { background: #3a2c0a; color: var(--ict-warn); }
 #ict-root .ict-status.bad { background: #3a0f0f; color: var(--ict-danger); }
 #ict-root .ict-status.stale { background: #333; color: var(--ict-warn); }
+/* --- AP-6 Finale UI: Status-Vokabular (§7) — UNKNOWN nie wie NORMAL --- */
+#ict-root .ict-st { padding: 1px 8px; border-radius: 8px; font-size: 10px;
+  letter-spacing: .5px; white-space: nowrap; display: inline-block; }
+#ict-root .st-HEALTHY, #ict-root .st-READY { background: #0d2b22; color: var(--ict-ok); }
+#ict-root .st-DEGRADED, #ict-root .st-STALE { background: #3a2c0a; color: var(--ict-warn); }
+#ict-root .st-ERROR { background: #3a0f0f; color: var(--ict-danger); }
+#ict-root .st-UNKNOWN { background: #2a2410; color: #d7b45a; }      /* nie gruen */
+#ict-root .st-NOT_CONFIGURED { background: #16202e; color: #6fa8dc; } /* nicht rot */
+#ict-root .st-NOT_AVAILABLE, #ict-root .st-EMPTY, #ict-root .st-LOADING {
+  background: #222; color: var(--ict-muted); }
+
+/* --- Grids & Scroll-Container (§6) --- */
+#ict-root .ict-grid { display: grid; gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+#ict-root .ict-grid3 { display: grid; gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+#ict-root .ict-scroll { max-height: 420px; overflow: auto; }
+#ict-root .ict-scroll table { min-width: 560px; }
+#ict-root .ict-scroll thead th { position: sticky; top: 0;
+  background: var(--ict-card, #0f1113); z-index: 1; }
+#ict-root .ict-id { overflow-wrap: anywhere; }
+#ict-root .ict-page > .ict-card { min-width: 0; }
+#ict-root .ict-page h2 { font-size: 15px; margin: 2px 0 8px; }
+
 #ict-root .ict-table { width: 100%; border-collapse: collapse; }
 #ict-root .ict-table th, #ict-root .ict-table td {
   padding: 4px 8px; text-align: left; border-bottom: 1px solid var(--ict-border);

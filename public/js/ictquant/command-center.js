@@ -61,6 +61,8 @@ function statusPill(status) {
 }
 
 async function renderOverview(root) {
+  // Konsolidiertes Dashboard (§5): Systemzustand, Accounts, Risk,
+  // Kill Switch, Market Data — alle Werte aus den Backend-Endpunkten.
   let data = null, err = null;
   try { data = await api.get('/overview'); } catch (e) { err = e.message; }
   if (err) {
@@ -68,13 +70,62 @@ async function renderOverview(root) {
       [`Backend nicht erreichbar (${err}). Wickline bleibt standalone nutzbar.`]));
     return;
   }
-  for (const c of data.cards || []) {
-    root.append(card(c.key, kv([
-      ['Wert', c.value === null ? 'MISSING' : c.value],
-      ['Einheit', c.unit],
-      ['Status', c.status],
-    ]), c.source));
+  const badge = (s) => `<span class="ict-st st-${String(s).split(' ')[0]}">${s}</span>`;
+  // 1) Systemzustand (Health-Kurzfassung, UNKNOWN/ERROR sichtbar)
+  try {
+    const h = await api.get('/system-health');
+    const bad = Object.entries(h.checks || {}).filter(([, c]) => c.status !== 'HEALTHY');
+    root.append(card('Systemzustand', el('div', {
+      innerHTML: kv([['Gesamt', badge(h.overall)],
+        ['Regel', h.aggregation_rule || 'NOT_AVAILABLE'],
+        ['Nicht-HEALTHY', bad.length
+          ? bad.map(([n, c]) => `${n}: ${c.status}`).join(' · ') : 'keine'],
+        ['Zeitstempel', h.updated_at || h.ts]]).outerHTML,
+    }), 'system_health'));
+  } catch (e) {
+    root.append(card('Systemzustand', el('div', { class: 'ict-banner' },
+      [`[ERROR] Health: ${e.message}`]), 'system_health'));
   }
+  // 2) Accounts / Paper-Sessions
+  try {
+    const s = (await api.get('/paper-sessions')).sessions || [];
+    const cur = s.length ? s[s.length - 1] : null;
+    root.append(card('Accounts & Paper', kv(cur ? [
+      ['Session', cur.session_id], ['Status', cur.state],
+      ['Konto', cur.account_id], ['Environment', cur.environment],
+    ] : [['Status', 'NO_SESSION — keine Paper-Session vorhanden']]), 'paper_engine'));
+  } catch (e) {
+    root.append(card('Accounts & Paper', el('div', { class: 'ict-banner' },
+      [`[ERROR] ${e.message}`]), 'paper_engine'));
+  }
+  // 3) Risk
+  try {
+    const p = await api.get('/risk/policy');
+    root.append(card('Risk', kv(p.status === 'NOT_CONFIGURED'
+      ? [['Status', 'NOT_CONFIGURED — keine Policies registriert']]
+      : [['Status', `${p.status} (nicht Live-bestaetigt)`],
+         ['Max Leverage', p.effective_limits.max_leverage ?? 'NOT_AVAILABLE'],
+         ['Risk per Trade', p.effective_limits.risk_per_trade_pct ?? 'NOT_AVAILABLE']]),
+    'risk_engine'));
+  } catch (e) {
+    root.append(card('Risk', el('div', { class: 'ict-banner' }, [`[ERROR] ${e.message}`]), 'risk_engine'));
+  }
+  // 4) Kill Switch (getrennt von Health!)
+  try {
+    const k = await api.get('/kill-switch/status');
+    root.append(card('Kill Switch', kv([
+      ['Scopes', (k.scopes || []).map((x) => `${x.scope}: ${x.state}`).join(' · ') || 'EMPTY'],
+      ['Audit-Einträge', k.audit_count ?? 'NOT_AVAILABLE'],
+      ['Hinweis', 'NORMAL ≠ System HEALTHY (getrennte Zustände)'],
+    ]), 'kill_switch'));
+  } catch (e) {
+    root.append(card('Kill Switch', el('div', { class: 'ict-banner' }, [`[ERROR] ${e.message}`]), 'kill_switch'));
+  }
+  // 5) Market Data (ehrlich UNKNOWN ohne Live-Check)
+  root.append(card('Market Data', kv([
+    ['Status', 'UNKNOWN — kein Live-Health-Check vorhanden'],
+    ['Candles', 'werden pro Chart geladen (Binance-REST, siehe Markets & Charts)'],
+  ]), 'research_engine'));
   root.append(card('Environments', kv([
     ['Trennung', data.note],
     ['Internal Paper / Demo / Testnet', 'getrennte Konten — nie zusammengeführt'],
@@ -93,12 +144,18 @@ async function renderHealth(root) {
     ['Regel', data.aggregation_rule || 'NOT_AVAILABLE'],
     ['Zeitstempel', data.updated_at || data.ts],
   ]), 'system_health'));
-  const rows = [];
+  // Service-Grid (§5): 11 Komponenten als eigene Karten mit Status-Badge
+  const grid = el('div', { class: 'ict-grid3' }, []);
   for (const [name, c] of Object.entries(data.checks || {})) {
-    rows.push([name, `${c.status} — ${typeof c.detail === 'object' ? JSON.stringify(c.detail) : c.detail}` +
-      (c.source ? ` (Quelle: ${c.source})` : '')]);
+    const body = el('div', {}, [
+      el('div', { innerHTML: `<span class="ict-st st-${c.status}">${c.status}</span>` }),
+      el('div', { class: 'ict-src' }, [typeof c.detail === 'object'
+        ? JSON.stringify(c.detail) : (c.detail || 'NOT_AVAILABLE')]),
+      el('div', { class: 'ict-src' }, [`Quelle: ${c.source || 'NOT_AVAILABLE'} · geprüft: ${data.updated_at || data.ts || 'NOT_AVAILABLE'}`]),
+    ]);
+    grid.append(card(name, body, 'system_health'));
   }
-  root.append(card('Komponenten', kv(rows), 'system_health'));
+  root.append(grid);
   if (data.overall !== 'HEALTHY') {
     root.append(el('div', { class: 'ict-banner' },
       [`[${data.overall}] Nicht alle Komponenten sind HEALTHY — Details siehe Liste.`]));
@@ -460,8 +517,9 @@ async function renderPaper(root) {
   const controls = el('div', { class: 'ict-row' }, []);
   const statusBox = el('div', {});
   const dataBox = el('div', {});
-  root.append(card('Session — INTERNAL_PAPER (Python Engine)',
-    el('div', {}, [controls, statusBox, dataBox]), 'paper_engine'));
+  root.append(card('Session-Steuerung (INTERNAL_PAPER)',
+    el('div', {}, [controls, statusBox]), 'paper_engine'));
+  root.append(dataBox);   // eigene Karten: Account / Orders / Positionen
   root.append(card('Hinweis §11.4', kv([
     ['Externe Orders', 'Demo/Testnet gesperrt bis gesonderte Nutzerfreigabe'],
     ['Wickline Local Paper', 'STANDALONE — nicht mit Python-Paper-Accounts vermischt (§3.5)'],
@@ -519,23 +577,24 @@ async function renderPaper(root) {
       // Account / Orders / Positionen: echte Engine-Daten
       try {
         const a = await api.get(`/paper-sessions/${current.session_id}/account`);
-        dataBox.append(el('div', {}, [kv([
+        dataBox.append(card('Account (virtuelles Ledger)', kv([
           ['Account-ID', a.account_id], ['Environment', a.environment],
           ['Wallet Balance', a.wallet_balance], ['Equity', a.equity],
           ['Verfügbar', a.available_balance],
           ['Realisierte PnL', a.realized_pnl], ['Fees', a.fees],
           ['Margin', a.margin_used], ['Unrealisierte PnL', a.unrealized_pnl],
-        ])]));
+        ]), 'paper_engine'));
       } catch (e) {
         dataBox.append(el('div', { class: 'ict-banner' }, [`[ERROR] Account: ${e.message}`]));
       }
       try {
         const o = await api.get(`/paper-sessions/${current.session_id}/orders`);
+        const oWrap = el('div', {});
         if (!(o.orders || []).length) {
-          dataBox.append(el('div', { class: 'ict-banner info' }, ['NO_ORDERS.']));
+          oWrap.append(el('div', { class: 'ict-banner info' }, ['NO_ORDERS.']));
         } else {
           for (const row of o.orders) {
-            dataBox.append(el('div', {}, [kv([
+            oWrap.append(el('div', {}, [kv([
               ['Order-ID', row.order_id], ['Symbol', row.symbol],
               ['Side/Type', `${row.side} ${row.order_type}`],
               ['Menge/Preis', `${row.qty} @ ${row.price ?? 'NOT_AVAILABLE'}`],
@@ -543,16 +602,19 @@ async function renderPaper(root) {
             ])]));
           }
         }
+        dataBox.append(card('Orders (Paper)', oWrap, 'order_manager'));
       } catch (e) {
-        dataBox.append(el('div', { class: 'ict-banner' }, [`[ERROR] Orders: ${e.message}`]));
+        dataBox.append(card('Orders (Paper)', el('div', { class: 'ict-banner' },
+          [`[ERROR] Orders: ${e.message}`]), 'order_manager'));
       }
       try {
         const p = await api.get(`/paper-sessions/${current.session_id}/positions`);
+        const pWrap = el('div', {});
         if (!(p.positions || []).length) {
-          dataBox.append(el('div', { class: 'ict-banner info' }, ['NO_POSITIONS.']));
+          pWrap.append(el('div', { class: 'ict-banner info' }, ['NO_POSITIONS.']));
         } else {
           for (const row of p.positions) {
-            dataBox.append(el('div', {}, [kv([
+            pWrap.append(el('div', {}, [kv([
               ['Position', row.position_id], ['Symbol', row.symbol],
               ['Seite/Menge', `${row.side} ${row.qty}`],
               ['Entry', row.entry_price], ['Mark', row.mark_price],
@@ -562,8 +624,10 @@ async function renderPaper(root) {
             ])]));
           }
         }
+        dataBox.append(card('Positionen (Paper)', pWrap, 'paper_engine'));
       } catch (e) {
-        dataBox.append(el('div', { class: 'ict-banner' }, [`[ERROR] Positionen: ${e.message}`]));
+        dataBox.append(card('Positionen (Paper)', el('div', { class: 'ict-banner' },
+          [`[ERROR] Positionen: ${e.message}`]), 'paper_engine'));
       }
     }
 
