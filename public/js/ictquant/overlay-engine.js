@@ -326,17 +326,15 @@ export class IctOverlayEngine {
     // Auf echte Candles rasten: die begrenzenden BARS bestimmen und die
     // Ansicht ueber deren LOGISCHE Indizes setzen (setVisibleLogicalRange —
     // dieselbe API, die Wickline selbst fuer resetView/focusBars nutzt).
+    // Fenster: ~180 BARS um das letzte Event — lesbare Kerzen (2-3px
+    // Koerper bei 800+ Bars waeren nicht erkennbar), Overlays sichtbar.
     const max = Math.max(...inBars);
-    const wantFrom = Math.max(b0, max - 3 * 86400);
-    const wantTo = Math.min(b1, max + (this.tfSec ? this.tfSec : 300));
-    let iFrom = bars.length - 1;
-    let iTo = bars.length - 1;
-    for (let i = 0; i < bars.length; i++) {
-      if (bars[i].time >= wantFrom) { iFrom = i; break; }
-    }
+    let iEv = bars.length - 1;
     for (let i = bars.length - 1; i >= 0; i--) {
-      if (bars[i].time <= wantTo) { iTo = i; break; }
+      if (bars[i].time <= max) { iEv = i; break; }
     }
+    const iTo = Math.min(iEv + 5, bars.length - 1);
+    const iFrom = Math.max(0, iTo - 179);
     if (iTo <= iFrom) { this._fitDone = true; return 'done'; }
     try {
       this.chart.timeScale().setVisibleLogicalRange({ from: iFrom, to: iTo });

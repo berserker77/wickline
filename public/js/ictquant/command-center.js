@@ -350,17 +350,53 @@ async function renderRisk(root) {
 }
 
 async function renderPortfolio(root) {
+  // §4: Account-ID wird ueber die Session aufgeloest (KEINE hardcodierte
+  // ID im Frontend) — dieselbe Konto-Quelle wie Paper Trading.
+  let session = null;
   try {
-    const a = await api.get('/paper-accounts/internal-1/equity');
-    root.append(card(`Konto ${a.account_id} (${a.environment})`, kv([
-      ['Wallet Balance', a.wallet_balance], ['Equity', a.equity],
-      ['Realized PnL', a.realized_pnl], ['Fees', a.fees], ['Funding', a.funding],
-    ]), 'paper_engine'));
+    const list = (await api.get('/paper-sessions')).sessions || [];
+    session = list.length ? list[list.length - 1] : null;
   } catch (e) {
-    root.append(el('div', { class: 'ict-banner info' },
-      [`Keine Paper-Konten (${e.message}).`]));
+    root.append(el('div', { class: 'ict-banner' }, [`[ERROR] Sessions nicht abrufbar (${e.message}).`]));
   }
-  root.append(card('Orders', kv([['Hinweis', 'UNKNOWN und RECONCILIATION_REQUIRED werden auffällig markiert']]), 'order_manager'));
+  if (!session) {
+    root.append(el('div', { class: 'ict-banner info' },
+      ['NO_ACCOUNT — keine Paper-Session vorhanden. Konto wird beim Create der Session angelegt.']));
+  } else {
+    try {
+      const a = await api.get(`/paper-sessions/${session.session_id}/account`);
+      root.append(card(`Konto ${a.account_id} (${a.environment})`, kv([
+        ['Session', session.session_id], ['Session-Status', session.state],
+        ['Wallet Balance', a.wallet_balance], ['Equity', a.equity],
+        ['Verfügbar', a.available_balance], ['Margin', a.margin_used],
+        ['Realized PnL', a.realized_pnl], ['Unrealized PnL', a.unrealized_pnl],
+        ['Fees', a.fees], ['Funding', a.funding],
+      ]), 'paper_engine'));
+    } catch (e) {
+      root.append(el('div', { class: 'ict-banner' }, [`[ERROR] Account: ${e.message}`]));
+    }
+    try {
+      const o = await api.get(`/paper-sessions/${session.session_id}/orders`);
+      const rows = o.orders || [];
+      root.append(card('Orders', rows.length
+        ? el('div', {}, rows.map((row) => kv([
+          ['Order-ID', row.order_id], ['Symbol', row.symbol],
+          ['Status', row.state], ['Gefüllt', `${row.filled_qty} @ ${row.avg_price ?? 'NOT_AVAILABLE'}`],
+        ])))
+        : kv([['Status', 'NO_ORDERS'], ['Hinweis', 'UNKNOWN und RECONCILIATION_REQUIRED werden auffällig markiert']]),
+      'order_manager'));
+      const p = await api.get(`/paper-sessions/${session.session_id}/positions`);
+      const pos = p.positions || [];
+      root.append(card('Positionen', pos.length
+        ? el('div', {}, pos.map((row) => kv([
+          ['Position', row.position_id], ['Seite/Menge', `${row.side} ${row.qty}`],
+          ['Entry', row.entry_price], ['Mark', row.mark_price], ['PnL', row.unrealized_pnl],
+        ])))
+        : kv([['Status', 'NO_POSITIONS']]), 'paper_engine'));
+    } catch (e) {
+      root.append(el('div', { class: 'ict-banner' }, [`[ERROR] Orders/Positionen: ${e.message}`]));
+    }
+  }
 }
 
 function renderPlaceholder(root, title, note) {
