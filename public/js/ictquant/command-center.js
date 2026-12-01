@@ -123,23 +123,92 @@ async function renderKillSwitch(root) {
 }
 
 async function renderResearch(root) {
-  let data = null;
-  try { data = await api.get('/research/runs'); } catch (e) {
-    root.append(el('div', { class: 'ict-banner info' },
-      [`Research-Daten nicht abrufbar (${e.message}). Bekannter Stand AP-3.0:`]));
-  }
-  root.append(card('AP-3.0 Baseline (Stand: letzter Research-Lauf)', kv([
+  // Dokumentierter AP-3.0-Befund: ausdruecklich KEIN DB-Stand (§4).
+  root.append(card('Dokumentierter AP-3.0-Befund (nicht aus der Datenbank rekonstruiert)', kv([
     ['Ergebnis', 'NO_STATISTICALLY_ROBUST_EDGE_FOUND'],
     ['FDR (21 Vergleiche)', '0 Rejections'],
+    ['Quelle', 'AP-3.0-Abschlussbericht (historischer Befund)'],
     ['Einordnung', 'KEIN positives Trading-Ergebnis — explorativ, kein Edge nachgewiesen'],
   ]), 'research_engine (AP-3.0)'));
-  if (data && data.runs) {
-    for (const run of data.runs.slice(0, 10)) {
-      root.append(card(`Run ${run.run_id}`, kv([
-        ['Dataset', run.dataset_id], ['Hash', run.dataset_hash],
+
+  const dataBox = el('div', {});
+  root.append(card('Gespeicherte Research-Runs (echte DB-Daten)', dataBox, 'research_engine'));
+
+  let summary = null;
+  try {
+    summary = await api.get('/research/summary');
+  } catch (e) {
+    const code = (e.message.match(/\[(\d{3})\]/) || [])[1];
+    const label = code === '401' ? 'nicht angemeldet'
+      : code === '403' ? 'keine Berechtigung'
+      : code === '404' ? 'Endpunkt nicht vorhanden'
+      : 'nicht erreichbar';
+    dataBox.append(el('div', { class: 'ict-banner' },
+      [`[ERROR] Research-API nicht abrufbar (${code ? code + ' ' : ''}${label}).`]));
+    return;
+  }
+
+  if (summary.status === 'NO_TABLES') {
+    dataBox.append(el('div', { class: 'ict-banner info' },
+      ['NOT_CONFIGURED — keine Research-Tabellen in dieser Datenbank. Keine Daten erfunden.']));
+    return;
+  }
+  if (summary.status === 'NO_RUNS') {
+    dataBox.append(el('div', { class: 'ict-banner info' },
+      ['NO_RUNS — keine gespeicherten Research-Runs. Der obige Befund ist dokumentiert, nicht live erneut berechnet.']));
+    return;
+  }
+
+  // HAS_RUNS: ehrliche Laufdaten
+  const last = summary.last_run;
+  const stale = last && last.finished_at &&
+    (Date.now() - new Date(last.finished_at).getTime()) > 7 * 86400000;
+  dataBox.append(el('div', {}, [kv([
+    ['Status', summary.status],
+    ['Research-Runs gesamt', summary.n_runs],
+    ['Event-Study-Ergebnisse', summary.n_event_studies],
+    ['Signal Candidates', `${summary.n_signal_candidates} (EXPERIMENTELL — keine Live-Signale)`],
+    ['Letzter Lauf', last ? last.run_id : 'NOT_AVAILABLE'],
+    ['Lauf-Status', last ? (stale ? `[STALE] ${last.status}` : last.status) : 'NOT_AVAILABLE'],
+    ['Zeitraum', last ? `${last.started_at} → ${last.finished_at || 'offen'}` : 'NOT_AVAILABLE'],
+    ['Methode/Seed', last ? `${last.method || 'NOT_AVAILABLE'} / ${last.seed ?? 'NOT_AVAILABLE'}` : 'NOT_AVAILABLE'],
+    ['Git-Commit', last ? last.git_commit : 'NOT_AVAILABLE'],
+  ])]));
+
+  try {
+    const runs = await api.get('/research/runs?limit=10');
+    for (const run of runs.runs || []) {
+      dataBox.append(card(`Run ${run.run_id} (${run.kind})`, kv([
         ['Status', run.status],
+        ['Hypothese', run.hypothesis_id
+          ? `${run.hypothesis_id} v${run.hypothesis_version ?? '?'}` : 'NOT_AVAILABLE'],
+        ['Dataset-Hash', run.dataset_hash || 'NOT_AVAILABLE'],
+        ['Laufzeit', `${run.runtime_ms} ms`],
+        ['Ergebnis-Hash', run.result_hash || 'NOT_AVAILABLE'],
+        ['Start/Ende', `${run.started_at} → ${run.finished_at || 'offen'}`],
       ]), 'research_engine'));
     }
+    if (summary.n_signal_candidates > 0) {
+      const sig = await api.get('/research/signal-candidates?limit=20');
+      for (const c of sig.candidates || []) {
+        dataBox.append(card(`Signal-Kandidat ${c.candidate_id} (EXPERIMENTELL)`, kv([
+          ['Hypothese', `${c.hypothesis_id} v${c.hypothesis_version}`],
+          ['Instrument/TF', `${c.instrument_id} / ${c.timeframe}`],
+          ['Richtung', c.direction || 'NOT_AVAILABLE'],
+          ['Validierungsstatus', c.validation_status],
+          ['Stichprobe', c.sample_size ?? 'NOT_AVAILABLE'],
+          ['Effektstärke', c.effect_size ?? 'NOT_AVAILABLE'],
+          ['Konfidenzintervall', c.confidence_interval
+            ? JSON.stringify(c.confidence_interval) : 'NOT_AVAILABLE'],
+          ['Verfuegbar', `${c.event_availability_ts} → ${c.signal_availability_ts}`],
+        ]), 'research_engine'));
+      }
+    } else {
+      dataBox.append(el('div', { class: 'ict-banner info' },
+        ['NO_SIGNALS — keine Signal Candidates gespeichert (keine erfundenen Signale).']));
+    }
+  } catch (e) {
+    dataBox.append(el('div', { class: 'ict-banner' }, [`[ERROR] Run-Details: ${e.message}`]));
   }
 }
 

@@ -65,6 +65,17 @@ Vollständiger Bericht: `docs/AP-6.0-WICKLINE-COMMAND-CENTER.md`.
   `body{display:grid}` auf der Command-Center-Seite; Responsive bis
   390 px (Drawer).
 
+## Nachtrag: Research & Signals (AP-3.0)
+
+Die Seite zeigt den dokumentierten AP-3.0-Befund klar als
+**dokumentierten, nicht aus der DB rekonstruierten** Befund und
+unterscheidet ehrlich: HAS_RUNS / NO_RUNS / NOT_CONFIGURED (fehlende
+Tabellen) / API-Fehler (401/403/404/Netz getrennt) / [STALE] bei alten
+Läufen. Run-Details (Hypothese, Dataset-Hash, Laufzeit, Event-Studies)
+und Signal Candidates mit Validierungsstatus kommen aus
+`/api/v1/research/*` (READ-ONLY). Keine erfundenen Signale, keine
+positive Ergebnisimplikation.
+
 ## Nachtrag: Exchanges & API (Credential Management)
 
 Die Seite „Exchanges & API" ist vollständig bedienbar: Profil-Editor
