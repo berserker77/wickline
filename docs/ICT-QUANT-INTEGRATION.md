@@ -65,6 +65,15 @@ Vollständiger Bericht: `docs/AP-6.0-WICKLINE-COMMAND-CENTER.md`.
   `body{display:grid}` auf der Command-Center-Seite; Responsive bis
   390 px (Drawer).
 
+## Nachtrag: Signierte READ-ONLY-Account-Tests
+
+Der Connection-Test führt echte signierte Bybit-V5-Abfragen aus
+(READ-ONLY). Profilkarten zeigen „Authentifizierter Account"
+(account_identifier/NOT_AVAILABLE) und ehrliche Statuswerte
+(CREDENTIALS_INVALID/CREDENTIAL_UNAVAILABLE/CONNECTION_ERROR u.a.);
+CONNECTED nur bei erfolgreicher authentifizierter Abfrage. TLS-
+Verifikation aktiv (certifi-CA). Keine Secrets im Browser.
+
 ## Nachtrag: Persistente Exchange-Profile
 
 Profil-Karten zeigen `credential_status` (inkl. CREDENTIAL_UNAVAILABLE)

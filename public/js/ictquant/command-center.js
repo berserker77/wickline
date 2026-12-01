@@ -407,6 +407,8 @@ async function renderExchanges(root) {
         ['Exchange', p.exchange], ['Environment', p.environment],
         ['Verbindungsstatus', p.connection_status],
         ['Credential-Status', p.credential_status || 'UNKNOWN'],
+        ['Authentifizierter Account',
+          p.account_identifier || 'NOT_AVAILABLE'],
         ['Capability-Status', p.last_successful_test === 'NOT_AVAILABLE'
           ? 'NOT_TESTED' : p.connection_status],
         ['Letzter Test', p.last_successful_test],
