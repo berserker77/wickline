@@ -65,6 +65,18 @@ Vollständiger Bericht: `docs/AP-6.0-WICKLINE-COMMAND-CENTER.md`.
   `body{display:grid}` auf der Command-Center-Seite; Responsive bis
   390 px (Drawer).
 
+## Nachtrag: Risk / Kill Switch / System Health
+
+Risk-Seite zeigt ausschließlich Backend-Werte (`/api/v1/risk/policy`):
+Effective Limits der Ausgangspolicy mit Live-Bestaetigungs-Flag
+(NEIN), Regel „restriktivstes Limit gewinnt"; keine Hardcoded-Defaults
+mehr. Kill-Switch-Seite: alle Scopes mit letzter Änderung, echte
+Audit-Historie, Hinweis „NORMAL ≠ betriebsbereit", Aktionen
+Test-Trigger (OPERATOR) + Reset (ADMIN, serverseitig geprüft, UI
+aktualisiert erst nach Backend-Bestätigung). System Health: 11
+Komponenten mit Quelle/Detail + dokumentierter Aggregationsregel;
+UNKNOWN/ERROR nie als HEALTHY.
+
 ## Nachtrag: Asset Universe & ICT Context
 
 Asset Universe zeigt die echte Python-Instrument-Registry (2.217

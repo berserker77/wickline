@@ -84,14 +84,24 @@ async function renderOverview(root) {
 async function renderHealth(root) {
   let data = null;
   try { data = await api.get('/system-health'); } catch (e) {
-    root.append(el('div', { class: 'ict-banner hard' }, [`Health nicht abrufbar: ${e.message}`]));
+    root.append(el('div', { class: 'ict-banner hard' }, [`[ERROR] Health nicht abrufbar: ${e.message}`]));
     return;
   }
-  root.append(card('Gesamtzustand', kv([['overall', data.overall]]), 'system_health'));
+  // Gesamtzustand + dokumentierte Aggregationsregel; UNKNOWN/ERROR nie als HEALTHY
+  root.append(card('Gesamtzustand', kv([
+    ['Overall', data.overall],
+    ['Regel', data.aggregation_rule || 'NOT_AVAILABLE'],
+    ['Zeitstempel', data.updated_at || data.ts],
+  ]), 'system_health'));
+  const rows = [];
   for (const [name, c] of Object.entries(data.checks || {})) {
-    root.append(card(name, kv([
-      ['Status', c.status], ['Detail', typeof c.detail === 'object' ? JSON.stringify(c.detail) : c.detail],
-    ]), 'system_health'));
+    rows.push([name, `${c.status} — ${typeof c.detail === 'object' ? JSON.stringify(c.detail) : c.detail}` +
+      (c.source ? ` (Quelle: ${c.source})` : '')]);
+  }
+  root.append(card('Komponenten', kv(rows), 'system_health'));
+  if (data.overall !== 'HEALTHY') {
+    root.append(el('div', { class: 'ict-banner' },
+      [`[${data.overall}] Nicht alle Komponenten sind HEALTHY — Details siehe Liste.`]));
   }
 }
 
@@ -102,24 +112,59 @@ async function renderKillSwitch(root) {
     return;
   }
   const states = data.states || {};
-  const global = states['GLOBAL:-'] || states['GLOBAL'] || 'NORMAL';
-  if (String(global).includes('HARD') || String(global).includes('RECOVERY')) {
+  const scopes = data.scopes || [];
+  const anyTripped = scopes.some((s) => String(s.state) !== 'NORMAL');
+  if (anyTripped) {
     root.append(el('div', { class: 'ict-banner hard' },
-      [`HARD_KILL aktiv — keine neuen Entries erlaubt. Reset nur autorisiert + geprüft.`]));
+      ['Nicht-NORMAL aktiv — keine neuen Entries erlaubt. Reset nur autorisiert + serverseitig geprüft.']));
   }
-  root.append(card('Kill-Switch-Zustände', kv(Object.entries(states).length
-    ? Object.entries(states) : [['GLOBAL', 'NORMAL']]), 'kill_switch'));
-  root.append(card('Audit', kv([['Einträge', data.audit_count ?? 'MISSING']]), 'kill_switch'));
-  // Aktionen: Reset ist geschützt (§14.3) — Browser deklariert nie selbst
-  const btn = el('button', { class: 'ict-btn danger' }, ['Reset anfordern (ADMIN, Backend-Bestätigung nötig)']);
-  btn.onclick = async () => {
-    if (!confirm('Reset anfordern? Voraussetzungen werden serverseitig geprüft.')) return;
+  // Scopes getrennt; unbekannte Scopes nie als NORMAL
+  root.append(card('Scopes (GLOBAL/EXCHANGE/STRATEGY/SYMBOL)', kv(scopes.length
+    ? scopes.map((s) => [`${s.scope}${s.scope_key ? ':' + s.scope_key : ''}`,
+        `${s.state} · letzte Änderung: ${typeof s.last_change === 'object'
+          ? `${s.last_change.ts} (${s.last_change.action}, ${s.last_change.reason || 'kein Grund'})`
+          : s.last_change}`])
+    : [['Status', 'EMPTY — keine Scopes belegt']]), 'kill_switch'));
+  root.append(card('Hinweis', kv([['Entkopplung',
+    'NORMAL bedeutet NICHT, dass Risk Engine/Market Data/Execution betriebsbereit sind (siehe System Health)']]),
+  'kill_switch'));
+  // Audit-Historie (echt aus dem Backend)
+  try {
+    const audit = await api.get('/kill-switch/audit');
+    const entries = audit.entries || [];
+    root.append(card(`Audit-Historie (${entries.length})`, kv(entries.length
+      ? entries.slice(-15).reverse().map((e) => [`${e.ts} · ${e.action}`,
+          `actor=${e.actor} · ${e.prev}→${e.new} · ${e.scope}${e.key ? ':' + e.key : ''} · ${e.reason || 'kein Grund'}`])
+      : [['Einträge', 'EMPTY']]), 'kill_switch'));
+  } catch (e) {
+    root.append(el('div', { class: 'ict-banner' }, [`[ERROR] Audit: ${e.message}`]));
+  }
+  // Aktionen: Trigger (OPERATOR) + Reset (ADMIN) — Browser deklariert nie selbst
+  const actions = el('div', { class: 'ict-row' }, []);
+  const trigBtn = el('button', { class: 'ict-btn danger' }, ['Test-Trigger (hard_kill GLOBAL)']);
+  trigBtn.onclick = async () => {
+    const reason = prompt('Trigger-Grund (Pflicht):');
+    if (!reason) return;
     try {
-      const r = await api.post('/kill-switch/reset', { reason: prompt('Reset-Grund:') || '' });
-      alert(`Backend-Antwort: ${r.status} — ${r.note}`);
+      const r = await api.post('/kill-switch/trigger', { scope: 'GLOBAL', severity: 'hard_kill', reason });
+      alert(`Getriggert: ${r.entry.new_state}`);
     } catch (e) { alert(`Abgelehnt: ${e.message}`); }
+    location.reload();
   };
-  root.append(card('Aktionen', btn, 'kill_switch'));
+  const btn = el('button', { class: 'ict-btn danger' }, ['Reset anfordern (ADMIN, serverseitig geprüft)']);
+  btn.onclick = async () => {
+    const reason = prompt('Reset-Grund (Pflicht):');
+    if (!reason) return;
+    try {
+      const r = await api.post('/kill-switch/reset', {
+        reason, confirm_health: true, confirm_datafeed: true,
+        confirm_policies: true, confirm_portfolio: true });
+      alert(`Backend-Antwort: ${r.status} — ${r.message}`);
+    } catch (e) { alert(`Abgelehnt: ${e.message}`); }
+    location.reload();
+  };
+  actions.append(trigBtn, btn);
+  root.append(card('Aktionen (autorisiert)', actions, 'kill_switch'));
 }
 
 async function renderResearch(root) {
@@ -562,16 +607,37 @@ async function renderPaper(root) {
 }
 
 async function renderRisk(root) {
-  root.append(card('Risk Policy (AP-4.0, effektive Limits)', kv([
-    ['Risk per Trade', '0.5 % Equity (Default-Policy, Version 1)'],
-    ['Max Leverage', '3'], ['Max Daily Loss', '200 USDT'],
-    ['Berechnung', 'ausschließlich serverseitig (restriktivstes Limit gewinnt)'],
+  // Werte ausschließlich aus dem Backend (risk/policy) — KEINE Hardcoded-Defaults.
+  let pol = null;
+  try { pol = await api.get('/risk/policy'); } catch (e) {
+    root.append(el('div', { class: 'ict-banner' }, [`[ERROR] Risk-Policy nicht abrufbar (${e.message}).`]));
+    return;
+  }
+  if (pol.status === 'NOT_CONFIGURED') {
+    root.append(el('div', { class: 'ict-banner info' },
+      ['NOT_CONFIGURED — keine Risk-Policies registriert. Keine Limits als aktiv ausgegeben.']));
+    return;
+  }
+  const lim = pol.effective_limits || {};
+  root.append(card(`Risk Policy (${pol.status} — nicht Live-bestaetigt)`, kv([
+    ['Quelle', pol.source || 'NOT_AVAILABLE'],
+    ['Live-bestaetigt', pol.live_confirmed ? 'ja' : 'NEIN (Ausgangspolicy)'],
+    ['Policies', (pol.policies || []).map((p) => `${p.policy_id} v${p.version} (${p.level})`).join(', ') || 'NOT_AVAILABLE'],
+    ['Risk per Trade', lim.risk_per_trade_pct ?? 'NOT_AVAILABLE'],
+    ['Max Position Notional', lim.max_position_notional ?? 'NOT_AVAILABLE'],
+    ['Max Leverage', lim.max_leverage ?? 'NOT_AVAILABLE'],
+    ['Max Daily Loss', lim.max_daily_loss ?? 'NOT_AVAILABLE'],
+    ['Max Total Drawdown', lim.max_total_drawdown ?? 'NOT_AVAILABLE'],
+    ['Max Concurrent Positions', lim.max_concurrent_positions ?? 'NOT_AVAILABLE'],
+    ['Portfolio-Status', pol.portfolio_status || 'NOT_AVAILABLE'],
+    ['Exposure', pol.exposure ? JSON.stringify(pol.exposure) : 'NOT_AVAILABLE'],
+    ['Regel', pol.rule || 'NOT_AVAILABLE'],
   ]), 'risk_engine'));
   try {
     const st = await api.get('/kill-switch/status');
     root.append(card('Risk-Kopplung', kv([
       ['Kill Switch', JSON.stringify(st.states || {})],
-      ['Policy-Änderungen', 'nur über Backend → neue Policy-Version'],
+      ['Policy-Änderungen', 'nur über Backend → neue Policy-Version (kein UI-Edit)'],
     ]), 'risk_engine'));
   } catch {}
 }
