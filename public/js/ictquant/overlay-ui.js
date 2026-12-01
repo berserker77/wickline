@@ -50,7 +50,7 @@ export function overlayMenu(engine, onChange) {
 
 // Detailpanel (§3.5): vollstaendige Provenance; range_high/range_low NIE
 // als Trading-Richtung.
-export function eventDetailPanel(e) {
+export function eventDetailPanel(e, onFocus = null) {
   const d = e.detail || e;
   const dirRow = d.event_type === 'DEALING_RANGE'
     ? ['Richtung', `undetermined (fachlich) — Rolle: ${d.trigger_role || 'unbekannt'}`]
@@ -71,5 +71,10 @@ export function eventDetailPanel(e) {
       el('div', { class: 'k', text: 'Source Candles' }), el('div', { class: 'v', text: JSON.stringify(d.source_candle_ids || []) }),
       el('div', { class: 'k', text: 'Temporal Class' }), el('div', { class: 'v', text: String(d.temporal_class) }),
     ]),
+    // Gezielt erreichbar (AP-6 Final): auf Benutzeraktion zum Event springen.
+    ...(onFocus ? [el('button', {
+      class: 'ict-btn', text: 'Im Chart zeigen',
+      onclick: () => onFocus(e.detail || e),
+    })] : []),
   ]);
 }

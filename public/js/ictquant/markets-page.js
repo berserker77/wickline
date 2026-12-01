@@ -6,6 +6,11 @@ import { ChartView } from '../chart-view.js';
 import { IctApiClient } from './api-client.js';
 import { overlayMenu, eventDetailPanel } from './overlay-ui.js';
 
+// Modulweite Referenz: bei Seitenwechseln entsteht ein NEUER Render-Closure
+// — die alte ChartView muss ueber Modul-Scope erreichbar bleiben, sonst
+// wird sie nie zerstoert (Zombie-Views, doppelte Feeds).
+let _pageView = null;
+
 export async function renderMarkets(root, api) {
   const client = api || new IctApiClient();
   root.innerHTML = `
@@ -86,9 +91,16 @@ export async function renderMarkets(root, api) {
         };
         updateSrc();
         try { view.chart.timeScale().subscribeVisibleTimeRangeChange(updateSrc); } catch { /* egal */ }
+        // Quellenzeile auch OHNE Viewport-Wechsel aktualisieren (Ladeende
+        // [READY]/[STALE] muss sichtbar werden). Selbstbeendend.
+        const labelTimer = setInterval(() => {
+          if (!document.contains(src)) { clearInterval(labelTimer); return; }
+          updateSrc();
+        }, 1000);
         engine.onEventClick = (detailObj) => {
           detail.innerHTML = '';
-          detail.append(eventDetailPanel(detailObj));
+          detail.append(eventDetailPanel(detailObj,
+            (ev) => { engine.focusEvent(ev); }));
         };
         // § Status-Tokens: STALE ehrlich anzeigen (keine Ueberlappung) —
         // Ansicht wird dabei NICHT verschoben.
@@ -116,7 +128,15 @@ export async function renderMarkets(root, api) {
   };
 
   function createView() {
-    if (view && view.el) { try { view.el.remove(); } catch (e) { /* egal */ } }
+    // Vorherige ChartView (ggf. aus frueherem Render-Closure) zerstoeren:
+    // Feeds, Timer, Hooks und Marker-Cleanup (ChartView.destroy) — keine
+    // doppelte Chart-Initialisierung, keine Zombie-Views.
+    const old = view || _pageView;
+    if (old) {
+      try { old.destroy(); } catch (e) { /* egal */ }
+      try { old.el.remove(); } catch (e) { /* egal */ }
+    }
+    _pageView = null;
     // ChartView erwartet den Indikator-Settings-Dialog aus index.html —
     // minimal bereitstellen, falls diese Seite ihn nicht mitbringt.
     if (!document.getElementById('ind-settings')) {
@@ -130,6 +150,7 @@ export async function renderMarkets(root, api) {
       symbol: fullSym(symInput.value),
       tf: tfInput.value.trim() || '5m',
     }, {});
+    _pageView = view;
     // ROOT CAUSE der leeren Charts: Der ChartView-Konstruktor startet KEINEN
     // Feed. app.js ruft nach new ChartView(...) explizit v.load() auf
     // (createView). Ohne load() bleiben Hauptserie, Volume, EMA und RSI leer.

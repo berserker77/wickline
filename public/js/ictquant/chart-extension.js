@@ -143,29 +143,16 @@ async function loadOverlays(view, ict, force = false) {
       }
     } else {
       ict._retry = 0;
-      // Verifikationsschleife: waehrend der Daten-Churn-Phase (setData/
-      // resetView des Hosts) kann ein einzelner Fit verloren gehen —
-      // anwenden, Read-Back pruefen, bis er HAELT (max. ~10s). Danach wird
-      // die Ansicht nie wieder angefasst (manueller Pan/Zoom bleibt).
-      let fitted = false;
-      let stale = false;
-      for (let k = 0; k < 20; k++) {
-        const res = ict.engine.fitViewportOnce();
-        if (res === 'stale') { stale = true; break; }
-        if (res === 'fitted' && ict.engine.visibleRangeCount() > 0) {
-          ict.engine._fitDone = true;
-          fitted = true;
-          break;
-        }
-        ict.engine._fitDone = false;   // nicht haelt -> erneut versuchen
-        await sleep(500);
-      }
+      // Keine Auto-Sprung-Verifikation mehr (AP-6 Final): die Standard-
+      // ansicht bleibt der aktuelle Marktbereich; fitViewportOnce meldet
+      // nur den Status (READY/STALE) und bewegt die Ansicht NICHT.
+      const res = ict.engine.fitViewportOnce();
       ict.engine._fitDone = true;
-      ict.sourceLabel = stale
+      ict.sourceLabel = res === 'stale'
         ? '[STALE] ICT-Daten enden vor dem Candle-Bereich — keine Ueberlappung'
-        : (fitted
-          ? `[READY] ICT QUANT — ${rawSymbol(view)} ${tf}`
-          : `[READY] ICT QUANT — ${rawSymbol(view)} ${tf} (Viewport nicht gesetzt)`);
+        : (res === 'wait'
+          ? `[LOADING] Candles noch nicht bereit — Overlay-Status folgt`
+          : `[READY] ICT QUANT — ${rawSymbol(view)} ${tf}`);
     }
   } catch (e) {
     ict._loaded = false;   // Fehlerfall: erneuter Versuch erlaubt
@@ -210,6 +197,15 @@ function attach(view) {
   const prev = view.hooks.onChange;
   view.hooks.onChange = (...args) => {
     try { prev?.(...args); } catch (e) { /* Host-Hook prioritaet */ }
+    // rebuildSeries() (Charttyp-/Volumen-Wechsel) ersetzt view.main:
+    // Marker-API und Engine an die neue Serie umhaengen (kein toter Ref).
+    if (view.main && engine.series && view.main !== engine.series) {
+      try {
+        ict.markerApi = LWC.createSeriesMarkers(view.main,
+          engine._lastMarkers || []);
+      } catch { ict.markerApi = null; }
+      engine.rebind(view.main, ict.markerApi);
+    }
     clearTimeout(ict._loadTimer);
     ict._loadTimer = setTimeout(() => loadOverlays(view, ict), 300);
   };

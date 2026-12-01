@@ -39,7 +39,12 @@ class ZonePrimitive {
     this._pts = [];     // Pixelkoordinaten, pro Frame neu (updateAllViews)
     this._view = {
       update: () => this._update(),
-      renderer: { draw: (target) => this._draw(target) },
+      // LWC-v5-Vertrag: renderer ist eine FUNKTION, die ein Draw-Objekt
+      // liefert (siehe primitives.js BandFill). Ein Objekt hier laesst
+      // jeden Paint-Pass mit "renderer is not a function" sterben — die
+      // Kerzen/Indikatoren erschienen dann gar nicht erst/verschwanden.
+      renderer: () => ({ draw: (target) => this._draw(target) }),
+      zOrder: () => 'bottom',
     };
   }
   setZones(zones) { this._zones = zones; }
@@ -115,6 +120,21 @@ export class IctOverlayEngine {
   setEvents(events) {
     this.events = events;
     this.render();
+  }
+
+  /** ChartView.rebuildSeries() ersetzt die Hauptserie (Charttyp-Wechsel,
+   *  Volumen-Indikator): Marker-API, Preislinien und Zonen-Primitive an die
+   *  NEUE Serie umhaengen, damit die ICT-Extension die Candles nicht
+   *  beschaedigt oder verschwinden laesst. */
+  rebind(newSeries, newMarkersApi) {
+    if (!newSeries || (newSeries === this.series
+        && newMarkersApi === this._markersApi)) return;
+    this._clearLines();   // Preislinien gehoeren zur alten Serie
+    try { this.series.detachPrimitive(this._primitive); } catch { /* egal */ }
+    this.series = newSeries;
+    this._markersApi = newMarkersApi || null;
+    try { newSeries.attachPrimitive(this._primitive); } catch { /* egal */ }
+    this.render(this._asOf);
   }
 
   /** Zeitverschiebung der Chart-Achse (Sekunden; = view.meta.tzOffset). */
@@ -310,40 +330,44 @@ export class IctOverlayEngine {
   fitViewportOnce() {
     if (this._fitDone) return 'done';
     if (!this.events.length) { this._fitDone = true; return 'done'; }
+    // VERBINDLICH (AP-6 Final): die Standardansicht zeigt IMMER den
+    // aktuellen Marktbereich. Beim normalen Laden wird NICHT auf veraltete
+    // Events gesprungen — die Ansicht bleibt, wo der Host sie gesetzt hat.
+    // Historische ICT-Daten sind gezielt erreichbar (Zoom/Scroll, Temporal
+    // Replay, Event-Detail -> focusEvent).
     const bars = this.series && this.series.data ? this.series.data() : [];
     if (!bars.length) return 'wait';   // Candles fehlen noch — Aufrufer wartet
     const times = this.events.map((e) => this._t(e)).filter((t) => isFinite(t));
     const b0 = bars[0].time;
     const b1 = bars[bars.length - 1].time;
     const inBars = times.filter((t) => t >= b0 && t <= b1);
+    this._fitDone = true;
     if (!inBars.length) {
       // Datenstand alt gegenueber den Candles: ehrlich kennzeichnen,
-      // Ansicht NICHT kuenstlich verschieben.
-      this._fitDone = true;
+      // Ansicht NICHT verschieben.
       this._emitViewportStatus('STALE');
       return 'stale';
     }
-    // Auf echte Candles rasten: die begrenzenden BARS bestimmen und die
-    // Ansicht ueber deren LOGISCHE Indizes setzen (setVisibleLogicalRange —
-    // dieselbe API, die Wickline selbst fuer resetView/focusBars nutzt).
-    // Fenster: ~180 BARS um das letzte Event — lesbare Kerzen (2-3px
-    // Koerper bei 800+ Bars waeren nicht erkennbar), Overlays sichtbar.
-    const max = Math.max(...inBars);
-    let iEv = bars.length - 1;
+    this._emitViewportStatus('READY');
+    return 'fitted';   // Ansicht bleibt unangetastet (kein Auto-Sprung)
+  }
+
+  /** GEZIELTES Erreichen historischer Events (AP-6 Final): springt nur auf
+   *  Benutzeraktion auf den Zeitbereich eines Events (~80 Bars Fenster). */
+  focusEvent(ev) {
+    const bars = this.series && this.series.data ? this.series.data() : [];
+    const t = this._t(ev);
+    let iEv = -1;
     for (let i = bars.length - 1; i >= 0; i--) {
-      if (bars[i].time <= max) { iEv = i; break; }
+      if (bars[i].time <= t) { iEv = i; break; }
     }
+    if (iEv < 0 || !bars.length) return false;
     const iTo = Math.min(iEv + 5, bars.length - 1);
-    const iFrom = Math.max(0, iTo - 179);
-    if (iTo <= iFrom) { this._fitDone = true; return 'done'; }
+    const iFrom = Math.max(0, iTo - 79);
     try {
       this.chart.timeScale().setVisibleLogicalRange({ from: iFrom, to: iTo });
-      this._emitViewportStatus('READY');
-      return 'fitted';   // _fitDone erst nach Verifikation (Aufrufer)
-    } catch (ex) {
-      this._fitDone = true;
-      return 'done';
-    }
+      return true;
+    } catch { return false; }
   }
 
   _emitViewportStatus(state) {

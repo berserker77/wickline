@@ -1534,6 +1534,9 @@ export class ChartView {
         }
       }
       this.bars = bars;
+      // Kontext der angezeigten Daten (fuer Fehlerfall: Reload desselben
+      // Symbols darf die angezeigten Kerzen nicht loeschen).
+      this.barsMeta = { symbol: this.state.symbol, tf: this.state.tf };
       if (this.replay) { this.resumeReplayOn(bars); if (this.replay) this.replay.more = !!windowMore; }
       this.feed = f;
       this.main.applyOptions({ priceFormat: this.priceFormat() });
@@ -1560,10 +1563,19 @@ export class ChartView {
       if (gen !== this.loadGen) return;
       f.close();
       if (this.replay) this.endReplay();
-      this.bars = [];
-      this.main.setData([]);
-      for (const entry of this.live.values()) for (const { api } of entry.series) api.setData([]);
-      this.seriesLen = 0;
+      // Ein fehlgeschlagener RELOAD desselben Symbols/TFs entfernt die
+      // angezeigten Kerzen NICHT (kein setData([]) bei transienten Fehlern) —
+      // Fehlerhinweis kommt dazu. Nur ein echter Kontextwechsel leert ehrlich.
+      const sameCtx = this.barsMeta
+        && this.barsMeta.symbol === this.state.symbol
+        && this.barsMeta.tf === this.state.tf
+        && this.bars.length;
+      if (!sameCtx) {
+        this.bars = [];
+        this.main.setData([]);
+        for (const entry of this.live.values()) for (const { api } of entry.series) api.setData([]);
+        this.seriesLen = 0;
+      }
       this.drawings.setContext(this.state.symbol, tf.sec);
       this.drawings.setBars(this.bars);
       this.setStatus('error');
