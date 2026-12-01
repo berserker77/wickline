@@ -65,6 +65,14 @@ Vollständiger Bericht: `docs/AP-6.0-WICKLINE-COMMAND-CENTER.md`.
   `body{display:grid}` auf der Command-Center-Seite; Responsive bis
   390 px (Drawer).
 
+## Nachtrag: Persistente Exchange-Profile
+
+Profil-Karten zeigen `credential_status` (inkl. CREDENTIAL_UNAVAILABLE)
+und eine maskierte Credential-Anzeige (`GET /credentials/{id}` liefert
+ausschliesslich ••••-Metadaten). Profile überleben Backend-Neustarts;
+Rotation/Deaktivierung/Löschung funktionieren persistent. Keine Secrets
+im Browser.
+
 ## Nachtrag: Paper Persistence & Recovery
 
 Die Paper-Seite zeigt Recovery-Zustaende (RECOVERY_REQUIRED /
