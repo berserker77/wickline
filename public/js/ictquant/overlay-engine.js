@@ -34,34 +34,51 @@ function colorFor(e) {
 // Zonen-Primitive: zeichnet FVG/Pools/Ranges als Boxen (eigener Renderer,
 // keine zweite Chartbibliothek).
 class ZonePrimitive {
-  constructor() { this._zones = []; this._points = new Map(); }
+  constructor() {
+    this._zones = [];   // logisch: { t1 (Sek), top, bottom, fill, stroke }
+    this._pts = [];     // Pixelkoordinaten, pro Frame neu (updateAllViews)
+    this._view = {
+      update: () => this._update(),
+      renderer: { draw: (target) => this._draw(target) },
+    };
+  }
   setZones(zones) { this._zones = zones; }
-  updateAllViews() {}
-  paneViews() {
-    const zones = this._zones;
-    return [{
-      renderer: {
-        draw(target) {
-          target.useBitmapCoordinateSpace((scope) => {
-            const ctx = scope.context;
-            for (const z of zones) {
-              const y1 = z.y1 * scope.verticalPixelRatio;
-              const y2 = z.y2 * scope.verticalPixelRatio;
-              const x1 = z.x1 * scope.horizontalPixelRatio;
-              const x2 = z.x2 * scope.horizontalPixelRatio;
-              if (!isFinite(y1) || !isFinite(y2)) continue;
-              ctx.fillStyle = z.fill;
-              ctx.fillRect(x1, Math.min(y1, y2), Math.max(x2 - x1, 1),
-                Math.abs(y2 - y1));
-              ctx.strokeStyle = z.stroke;
-              ctx.lineWidth = scope.horizontalPixelRatio;
-              ctx.strokeRect(x1, Math.min(y1, y2), Math.max(x2 - x1, 1),
-                Math.abs(y2 - y1));
-            }
-          });
-        },
-      },
-    }];
+  updateAllViews() { this._update(); }
+  paneViews() { return [this._view]; }
+  _update() {
+    const chart = this._chart, series = this._series;
+    if (!chart || !series) { this._pts = []; return; }
+    const ts = chart.timeScale();
+    this._pts = this._zones.map((z) => {
+      // Zeitstempel → x ueber timeToCoordinate (nicht logicalToCoordinate!)
+      const x1 = ts.timeToCoordinate ? ts.timeToCoordinate(z.t1) : null;
+      return {
+        x1: x1 != null ? x1 : null,
+        x2: ts.width ? ts.width() : 1000,
+        y1: series.priceToCoordinate(z.top),
+        y2: series.priceToCoordinate(z.bottom),
+        fill: z.fill, stroke: z.stroke,
+      };
+    });
+  }
+  _draw(target) {
+    const pts = this._pts;
+    target.useBitmapCoordinateSpace((scope) => {
+      const ctx = scope.context;
+      for (const z of pts) {
+        if (z.x1 == null || !isFinite(z.y1) || !isFinite(z.y2)) continue;
+        const y1 = z.y1 * scope.verticalPixelRatio;
+        const y2 = z.y2 * scope.verticalPixelRatio;
+        const x1 = z.x1 * scope.horizontalPixelRatio;
+        const x2 = z.x2 * scope.horizontalPixelRatio;
+        if (x2 - x1 <= 0) continue;
+        ctx.fillStyle = z.fill;
+        ctx.fillRect(x1, Math.min(y1, y2), x2 - x1, Math.abs(y2 - y1));
+        ctx.strokeStyle = z.stroke;
+        ctx.lineWidth = scope.horizontalPixelRatio;
+        ctx.strokeRect(x1, Math.min(y1, y2), x2 - x1, Math.abs(y2 - y1));
+      }
+    });
   }
   attached({ chart, series }) {
     this._chart = chart; this._series = series;
@@ -75,6 +92,13 @@ export class IctOverlayEngine {
     this.series = candleSeries;
     this._markersApi = markersApi || null;   // LWC v5: createSeriesMarkers()
     this.events = [];
+    // Wicklines Candle-Zeitachse ist lokal verschoben (datafeed:
+    // bar.time = UTC + localOffset, meta.tzOffset). Event-Zeiten (UTC)
+    // muessen denselben Shift erhalten, sonst sitzen Marker neben den
+    // zugehoerigen Kerzen.
+    this.timeShift = 0;
+    this._contextKey = null;
+    this._fitDone = false;
     this.config = {
       enabled: true,
       families: { market_structure: true, liquidity: true, displacement: true,
@@ -91,6 +115,20 @@ export class IctOverlayEngine {
   setEvents(events) {
     this.events = events;
     this.render();
+  }
+
+  /** Zeitverschiebung der Chart-Achse (Sekunden; = view.meta.tzOffset). */
+  setTimeShift(sec) { this.timeShift = sec || 0; }
+
+  /** Event-Zeitpunkt in Chart-Achsen-Zeit (UTC + Shift). */
+  _t(e) { return Math.floor(Date.parse(e.event_time || e.confirmed_at) / 1000) + this.timeShift; }
+
+  /** Neuer Datenkontext (Symbol|Timeframe): Fit-Initialisierung erlaubt. */
+  prepareContext(key) {
+    if (key !== this._contextKey) {
+      this._contextKey = key;
+      this._fitDone = false;
+    }
   }
 
   // Temporal Integrity (§3.6): Replay-T filtert nicht-verfuegbare Events
@@ -122,13 +160,22 @@ export class IctOverlayEngine {
       try { this.chart.timeScale().applyOptions({}); } catch {}
       return;
     }
-    const vis = this.filterVisible(asOfMs);
+    // Nur Events im Bereich der GELADENEN Candles zeichnen: jenseits
+    // liegende Events sind weder sichtbar noch zaehlbar (§5) und wuerden
+    // den Chart mit tausenden Marker belegen.
+    const bars = this.series && this.series.data ? this.series.data() : [];
+    const b0 = bars.length ? bars[0].time : -Infinity;
+    const b1 = bars.length ? bars[bars.length - 1].time : Infinity;
+    const vis = this.filterVisible(asOfMs).filter((e) => {
+      const t = this._t(e);
+      return t >= b0 - 86400 && t <= b1 + 86400;
+    });
     const markers = [];
     const zones = [];
     const levels = [];
     for (const e of vis) {
       const p = e.payload || {};
-      const time = Math.floor(Date.parse(e.event_time || e.confirmed_at) / 1000);
+      const time = this._t(e);
       const color = colorFor(e);
       const fam = e.event_family;
       if (fam === 'BOS' || fam === 'MSS') {
@@ -202,25 +249,28 @@ export class IctOverlayEngine {
       } catch {}
     }
 
-    // Zonen in Pixelkoordinaten umrechnen und zeichnen
-    const ts = this.chart.timeScale();
-    const zonesPx = zones.map((z) => {
-      const t1 = Math.floor(Date.parse(z.e.event_time || z.e.confirmed_at) / 1000);
-      const x1 = ts.logicalToCoordinate ? ts.logicalToCoordinate(t1) : null;
-      return {
-        y1: this.series.priceToCoordinate(z.top),
-        y2: this.series.priceToCoordinate(z.bottom),
-        x1: x1 != null ? x1 : 0,
-        x2: ts.width ? ts.width() : 1000,
-        fill: z.fill, stroke: z.stroke,
-      };
-    });
-    this._primitive.setZones(zonesPx);
+    // Zonen LOGISCH uebergeben (Zeit/Preis); Pixelkoordinaten berechnet
+    // der Primitive pro Frame (korrekt bei Zoom/Scroll/Rescale).
+    this._primitive.setZones(zones.map((z) => ({
+      t1: this._t(z.e),
+      top: z.top, bottom: z.bottom,
+      fill: z.fill, stroke: z.stroke,
+    })));
     try { this.chart.applyOptions({}); } catch {}   // Redraw erzwingen
     this._zones = zones;
   }
 
   _setMarkers(markers) {
+    // Visuelle Dubletten (gleiche Zeit/Shape/Text) entfernen — zwei
+    // Datensources koennen dasselbe Event unterschiedlich benennen.
+    const seen = new Set();
+    markers = markers.filter((m) => {
+      const k = `${m.time}|${m.position}|${m.shape}|${m.text || ''}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+    this._lastMarkers = markers;   // fuer E2E-Nachweis
     if (this._markersApi && this._markersApi.setMarkers) {
       this._markersApi.setMarkers(markers);
     } else if (this.series.setMarkers) {
@@ -240,11 +290,79 @@ export class IctOverlayEngine {
     const vis = this.filterVisible(this._asOf);
     let best = null, bestD = Infinity;
     for (const e of vis) {
-      const t = Date.parse(e.event_time || e.confirmed_at) / 1000;
+      const t = this._t(e);
       const d = Math.abs(t - timeSec);
       if (d < bestD && d <= tolSec) { best = e; bestD = d; }
     }
     return best;
+  }
+
+  /** Einmalige Viewport-Initialisierung pro Datenkontext (§ Zielverhalten):
+   *  1. ERST muessen echte Candles geladen sein (sonst warten),
+   *  2. dann wird der sichtbare Bereich geprueft,
+   *  3. sind darin keine Events, aber historische Events INNERHALB des
+   *     geladenen Candle-Bereichs, wird die Ansicht einmalig auf den
+   *     Ueberlappungsbereich ausgerichtet — auf tatsaechliche
+   *     Candle-Zeitstempel gerastet (keine pauschalen Unix-Zeiten),
+   *  4. ohne zeitliche Ueberlappung: KEINE Verschiebung, Statusmeldung,
+   *  5. danach bleibt die Nutzeransicht (Pan/Zoom) erhalten; ein
+   *     spaeterer Refresh (setEvents) loest KEIN erneutes Fit aus. */
+  fitViewportOnce() {
+    if (this._fitDone) return 'done';
+    if (!this.events.length) { this._fitDone = true; return 'done'; }
+    const bars = this.series && this.series.data ? this.series.data() : [];
+    if (!bars.length) return 'wait';   // Candles fehlen noch — Aufrufer wartet
+    const times = this.events.map((e) => this._t(e)).filter((t) => isFinite(t));
+    const b0 = bars[0].time;
+    const b1 = bars[bars.length - 1].time;
+    const inBars = times.filter((t) => t >= b0 && t <= b1);
+    if (!inBars.length) {
+      // Datenstand alt gegenueber den Candles: ehrlich kennzeichnen,
+      // Ansicht NICHT kuenstlich verschieben.
+      this._fitDone = true;
+      this._emitViewportStatus('STALE');
+      return 'stale';
+    }
+    // Auf echte Candles rasten: die begrenzenden BARS bestimmen und die
+    // Ansicht ueber deren LOGISCHE Indizes setzen (setVisibleLogicalRange —
+    // dieselbe API, die Wickline selbst fuer resetView/focusBars nutzt).
+    const max = Math.max(...inBars);
+    const wantFrom = Math.max(b0, max - 3 * 86400);
+    const wantTo = Math.min(b1, max + (this.tfSec ? this.tfSec : 300));
+    let iFrom = bars.length - 1;
+    let iTo = bars.length - 1;
+    for (let i = 0; i < bars.length; i++) {
+      if (bars[i].time >= wantFrom) { iFrom = i; break; }
+    }
+    for (let i = bars.length - 1; i >= 0; i--) {
+      if (bars[i].time <= wantTo) { iTo = i; break; }
+    }
+    if (iTo <= iFrom) { this._fitDone = true; return 'done'; }
+    try {
+      this.chart.timeScale().setVisibleLogicalRange({ from: iFrom, to: iTo });
+      this._emitViewportStatus('READY');
+      return 'fitted';   // _fitDone erst nach Verifikation (Aufrufer)
+    } catch (ex) {
+      this._fitDone = true;
+      return 'done';
+    }
+  }
+
+  _emitViewportStatus(state) {
+    if (this.onViewportStatus) { try { this.onViewportStatus(state); } catch { /* UI-Fehler egal */ } }
+  }
+
+  /** Anzahl Events im aktuell dargestellten Zeitfenster (§5: Ereignisse
+   *  ausserhalb des Bereichs duerfen nicht als sichtbar gezaehlt werden). */
+  visibleRangeCount(events = null) {
+    let range = null;
+    try { range = this.chart.timeScale().getVisibleRange(); } catch { /* egal */ }
+    const list = events || this.events;
+    if (!range) return list.length;
+    return list.filter((e) => {
+      const t = this._t(e);
+      return t >= range.from && t <= range.to;
+    }).length;
   }
 
   setConfig(cfg) { Object.assign(this.config, cfg); this.render(this._asOf); }

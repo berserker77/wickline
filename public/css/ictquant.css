@@ -174,7 +174,7 @@ body:has(> #ict-root) { display: block !important; }
   width: 100% !important; height: 100% !important;
   max-width: 100%; position: relative !important; inset: auto !important;
 }
-#ict-root .ict-chart-host .chart-host { width: 100%; height: calc(100% - 40px); }
+#ict-root .ict-chart-host .chart-host { position: absolute; inset: 0; }
 #ict-root .ict-chart-toolbar { margin-bottom: 8px; }
 #ict-root .ict-chart-side { margin-top: 12px; }
 

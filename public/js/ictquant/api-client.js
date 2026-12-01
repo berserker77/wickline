@@ -14,7 +14,10 @@ export class IctApiClient {
   async _req(method, path, body, { retry = false } = {}) {
     const cid = Math.random().toString(36).slice(2, 10);
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 15000);
+    // 60s: READ-Only-Abfragen gegen die Produktions-DB koennen ohne
+    // zusaetzliche Indizes langsam sein (z. B. /ict/events 1m ≈ 18s).
+    // Bekannte Einschraenkung, in der Doku dokumentiert.
+    const timer = setTimeout(() => ctrl.abort(), 60000);
     try {
       const res = await fetch(this.base + path, {
         method,

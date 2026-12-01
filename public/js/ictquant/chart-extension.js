@@ -16,28 +16,62 @@ function instrumentMap() {
     _mapPromise = api.get('/ict/instruments').then((d) => {
       const m = {};
       for (const i of d.instruments || []) m[String(i.symbol).toUpperCase()] = i;
+      _mapError = null;   // Erfolg: alten Fehler verwerfen
       return m;
-    }).catch(() => ({}));
+    }).catch((e) => {
+      _mapError = api.lastError || e;   // traegt .status (401/403/0=Timeout)
+      _mapPromise = null;   // spaeterer Versuch (z. B. nach Login) erlaubt
+      return {};
+    });
   }
   return _mapPromise;
 }
+let _mapError = null;
 
 function rawSymbol(view) {
   // Wickline-Symbole koennen "EXCHANGE:SYMBOL" sein
   return String(view.state.symbol || '').split(':').pop().toUpperCase();
 }
 
-async function loadOverlays(view, ict) {
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Wartet bis die Wickline-Candles geladen sind (Reihenfolge-Garant:
+ *  ERST echte Candles, dann Overlay-Positionierung). */
+async function waitForCandles(view, timeoutMs) {
+  const t0 = Date.now();
+  while (!(view.bars && view.bars.length) && Date.now() - t0 < timeoutMs) {
+    await sleep(250);
+  }
+  return !!(view.bars && view.bars.length);
+}
+
+async function loadOverlays(view, ict, force = false) {
   if (ict.disposed) return;
+  const tf = String(view.state.tf || '5m');
+  const key = `${rawSymbol(view)}|${tf}`;
+  // onChange feuert auch waehrend load() — nur echte Kontextwechsel ODER
+  // expliziter Refresh laden neu. Der Fit bleibt bei gleichem Kontext
+  // ausgesetzt (prepareContext setzt _fitDone nur bei Kontextwechsel zurueck).
+  if (!force && key === ict._loadKey && ict._loaded) return;
+  ict._loadKey = key;
+  ict._loaded = true;
+  ict._loadGen = (ict._loadGen || 0) + 1;
+  const gen = ict._loadGen;
+  ict.sourceLabel = `[LOADING] ICT QUANT — ${rawSymbol(view)} ${tf}`;
   const map = await instrumentMap();
+  if (ict.disposed || gen !== ict._loadGen) return;
   const info = map[rawSymbol(view)];
   if (!info) {
-    // Instrument nicht im ICT-QUANT-Universum: KEINE erfundenen Overlays
+    // KEINE erfundenen Overlays — Status ehrlich unterscheiden
     ict.engine.setEvents([]);
-    ict.sourceLabel = 'WICKLINE STANDALONE — kein ICT-Kontext';
+    ict.sourceLabel = _mapError && [401, 403].includes(_mapError.status)
+      ? '[ERROR] Nicht angemeldet — ICT-Overlays im Command Center anmelden'
+      : (_mapError ? '[ERROR] ICT-Daten nicht erreichbar'
+        : 'WICKLINE STANDALONE — kein ICT-Kontext');
     return;
   }
-  const tf = String(view.state.tf || '5m');
+  ict.engine.prepareContext(key);
+  ict.engine.tfSec = (view.tf && view.tf.sec) || 300;
   ict.instrument = info;
   try {
     const [ev, ov] = await Promise.all([
@@ -70,10 +104,72 @@ async function loadOverlays(view, ict) {
         temporal_class: o.temporal_class,
       };
     });
-    ict.engine.setEvents([...(ev.events || []), ...mapped]);
-    ict.sourceLabel = `ICT QUANT — ${rawSymbol(view)} ${tf}`;
+    if (ict.disposed || gen !== ict._loadGen) return;
+    // /ict/events und /ict/overlays ueberlappen familienspezifisch — ohne
+    // Dedupe entstehen doppelte Marker/Zonen fuer dieselben Events.
+    const seen = new Set();
+    const merged = [...(ev.events || []), ...mapped].filter((x) => {
+      const k = `${x.event_family}|${x.event_time}|${x.direction || ''}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+    // Reihenfolge (Zielverhalten): ERST warten bis die Wickline-Candles
+    // geladen sind, dann Zeitverschiebung, Events und Fit.
+    const ready = await waitForCandles(view, 20000);
+    if (ict.disposed || gen !== ict._loadGen) return;
+    if (ready) {
+      // load() setzt nach den Bars noch resetView() (springt rechts) —
+      // erst danach positionieren, sonst wird der Fit ueberschrieben.
+      await sleep(800);
+      if (ict.disposed || gen !== ict._loadGen) return;
+      ict.engine.setTimeShift((view.meta && view.meta.tzOffset) || 0);
+    }
+    ict.engine.setEvents(merged);
+    if (!ict.engine.events.length) {
+      ict.sourceLabel = `[EMPTY] Keine ICT-Events für ${rawSymbol(view)} ${tf}`;
+    } else if (!ready) {
+      // Candles fehlen weiterhin: Fit spaeter erneut versuchen (begrenzt).
+      // Zeigt der Chart einen FEED-Fehler ehrlich als ERROR.
+      const feedErr = view.feedStatus === 'error'
+        || (view.q && view.q('.overlay.error') && !view.q('.overlay.error').hidden);
+      ict.sourceLabel = feedErr
+        ? '[ERROR] Candle-Datenquelle nicht erreichbar — keine ICT-Positionierung'
+        : '[LOADING] Candles noch nicht bereit — Overlay-Fit folgt';
+      ict._loaded = false;
+      if ((ict._retry || 0) < 3) {
+        ict._retry = (ict._retry || 0) + 1;
+        setTimeout(() => loadOverlays(view, ict), 3000);
+      }
+    } else {
+      ict._retry = 0;
+      // Verifikationsschleife: waehrend der Daten-Churn-Phase (setData/
+      // resetView des Hosts) kann ein einzelner Fit verloren gehen —
+      // anwenden, Read-Back pruefen, bis er HAELT (max. ~10s). Danach wird
+      // die Ansicht nie wieder angefasst (manueller Pan/Zoom bleibt).
+      let fitted = false;
+      let stale = false;
+      for (let k = 0; k < 20; k++) {
+        const res = ict.engine.fitViewportOnce();
+        if (res === 'stale') { stale = true; break; }
+        if (res === 'fitted' && ict.engine.visibleRangeCount() > 0) {
+          ict.engine._fitDone = true;
+          fitted = true;
+          break;
+        }
+        ict.engine._fitDone = false;   // nicht haelt -> erneut versuchen
+        await sleep(500);
+      }
+      ict.engine._fitDone = true;
+      ict.sourceLabel = stale
+        ? '[STALE] ICT-Daten enden vor dem Candle-Bereich — keine Ueberlappung'
+        : (fitted
+          ? `[READY] ICT QUANT — ${rawSymbol(view)} ${tf}`
+          : `[READY] ICT QUANT — ${rawSymbol(view)} ${tf} (Viewport nicht gesetzt)`);
+    }
   } catch (e) {
-    ict.sourceLabel = 'ICT QUANT nicht erreichbar (Standortanzeige ehrlich)';
+    ict._loaded = false;   // Fehlerfall: erneuter Versuch erlaubt
+    ict.sourceLabel = '[ERROR] ICT QUANT nicht erreichbar';
     ict.engine.setEvents([]);
   }
 }
@@ -91,6 +187,8 @@ function attach(view) {
     ict.disposed = true;
     try { markerApi.setMarkers([]); } catch { /* Serie evtl. schon weg */ }
   };
+  // Expliziter Overlay-Refresh (gleicher Kontext): neu laden, KEIN neuer Fit
+  ict.reload = () => loadOverlays(view, ict, true);
 
   loadOverlays(view, ict);
 
@@ -106,11 +204,14 @@ function attach(view) {
     });
   }
 
-  // Bei Symbol-/Timeframe-Wechsel neu laden (bestehenden Hook wickeln)
+  // Bei Symbol-/Timeframe-Wechsel neu laden (bestehenden Hook wickeln).
+  // Gedrosselt: onChange feuert auch waehrend load(); der Kontextschluessel
+  // in loadOverlays verhindert Doppel-Ladungen.
   const prev = view.hooks.onChange;
   view.hooks.onChange = (...args) => {
     try { prev?.(...args); } catch (e) { /* Host-Hook prioritaet */ }
-    loadOverlays(view, ict);
+    clearTimeout(ict._loadTimer);
+    ict._loadTimer = setTimeout(() => loadOverlays(view, ict), 300);
   };
 }
 

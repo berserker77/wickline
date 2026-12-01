@@ -75,10 +75,30 @@ export async function renderMarkets(root, api) {
         clearInterval(wait);
         engine = view.__ict.engine;
         window.__ict_engine = engine;   // Debug-Handle fuer E2E
-        src.textContent = view.__ict.sourceLabel || '…';
+        // §5: nur im sichtbaren Zeitfenster liegende Events als sichtbar
+        // ausweisen; Quellenzeile folgt Zoom/Scroll.
+        const updateSrc = () => {
+          if (!engine) return;
+          const total = engine.events.length;
+          const visible = engine.visibleRangeCount();
+          const zonen = (engine._zones || []).length;
+          src.textContent = `${view.__ict.sourceLabel || '…'} — Events sichtbar: ${visible}/${total} · Zonen: ${zonen}`;
+        };
+        updateSrc();
+        try { view.chart.timeScale().subscribeVisibleTimeRangeChange(updateSrc); } catch { /* egal */ }
         engine.onEventClick = (detailObj) => {
           detail.innerHTML = '';
           detail.append(eventDetailPanel(detailObj));
+        };
+        // § Status-Tokens: STALE ehrlich anzeigen (keine Ueberlappung) —
+        // Ansicht wird dabei NICHT verschoben.
+        engine.onViewportStatus = (state) => {
+          if (state === 'STALE') {
+            const times = engine.events.map((x) => engine._t(x)).filter(isFinite);
+            const end = times.length
+              ? new Date(Math.max(...times) * 1000).toISOString().slice(0, 16) : '?';
+            src.textContent = `[STALE] ICT-Daten enden ${end} UTC — keine Ueberlappung mit den Candles`;
+          }
         };
         menuBox.innerHTML = '';
         menuBox.append(overlayMenu(engine));
@@ -87,6 +107,13 @@ export async function renderMarkets(root, api) {
     }, 200);
     setTimeout(() => clearInterval(wait), 15000);
   }
+
+  // Wickline-Symbole tragen den Börsenpräfix ("BINANCE:BTCUSDT") — ohne
+  // Präfix wuerde createFeed ein anderes Quellen-Register wählen.
+  const fullSym = (raw) => {
+    const s = (raw || 'BTCUSDT').toUpperCase().trim();
+    return s.includes(':') ? s : 'BINANCE:' + s;
+  };
 
   function createView() {
     if (view && view.el) { try { view.el.remove(); } catch (e) { /* egal */ } }
@@ -100,17 +127,26 @@ export async function renderMarkets(root, api) {
     }
     // NATIVER Chart Manager (§3.1): ChartView verwaltet die Chart-Instanz
     view = new ChartView(host, {
-      symbol: symInput.value.trim() || 'BTCUSDT',
+      symbol: fullSym(symInput.value),
       tf: tfInput.value.trim() || '5m',
     }, {});
+    // ROOT CAUSE der leeren Charts: Der ChartView-Konstruktor startet KEINEN
+    // Feed. app.js ruft nach new ChartView(...) explizit v.load() auf
+    // (createView). Ohne load() bleiben Hauptserie, Volume, EMA und RSI leer.
+    view.load();
     window.__ict_view = view;   // Debug-Handle fuer E2E
     bindEngine();
   }
 
   root.querySelector('#ict-apply').addEventListener('click', () => {
     if (view && view.setSymbol && view.setTimeframe) {
-      view.setSymbol(symInput.value.trim() || 'BTCUSDT');
+      const same = view.state.symbol === fullSym(symInput.value)
+        && view.state.tf === (tfInput.value.trim() || '5m');
+      view.setSymbol(fullSym(symInput.value));
       view.setTimeframe(tfInput.value.trim() || '5m');
+      // Gleiches Symbol/TF = expliziter Refresh: Overlays neu laden,
+      // die Chart-Ansicht bleibt unangetastet (kein neuer Fit).
+      if (same && view.__ict && view.__ict.reload) view.__ict.reload();
       src.textContent = 'Lade ICT-Kontext…';
       bindEngine();
     } else {
