@@ -418,6 +418,53 @@ async function renderExchanges(root) {
         ['Letzter Fehler', p.last_error || 'keiner'],
       ])]));
 
+    // READ-ONLY Account-Daten (§5): Wallet, Assets, Positionen
+    const accBtn = el('button', { class: 'ict-btn' },
+      ['Account-Daten laden (READ-ONLY)']);
+    accBtn.addEventListener('click', async () => {
+      accBtn.disabled = true;
+      try {
+        const snap = await api.get(`/exchange-profiles/${p.connection_profile_id}/account`);
+        const rows = [
+          ['Exchange', snap.exchange], ['Environment', snap.environment],
+          ['Account-ID', snap.account_id],
+          ['Wallet Balance', snap.wallet_balance],
+          ['Verfügbar', snap.available_balance],
+          ['Datenzeitpunkt', snap.data_as_of],
+          ['Connection-Status', snap.connection_status],
+        ];
+        box.append(el('div', {}, [kv(rows)]));
+        if ((snap.assets || []).length) {
+          box.append(el('table', { class: 'ict-table' }, [
+            el('tr', {}, ['Asset', 'Wallet', 'Verfügbar', 'uPnL'].map(hh =>
+              el('th', {}, [hh]))),
+            ...snap.assets.map(a => el('tr', {}, [a.asset, a.wallet_balance,
+              a.available, a.unrealized_pnl].map(vv => el('td', {}, [vv])))),
+          ]));
+        }
+        if ((snap.positions || []).length) {
+          box.append(el('table', { class: 'ict-table' }, [
+            el('tr', {}, ['Symbol', 'Seite', 'Qty', 'Entry', 'uPnL', 'Lvg'].map(hh =>
+              el('th', {}, [hh]))),
+            ...snap.positions.map(a => el('tr', {}, [a.symbol, a.side, a.qty,
+              a.entry_price, a.unrealized_pnl, a.leverage].map(vv =>
+                el('td', {}, [vv])))),
+          ]));
+        } else {
+          box.append(el('div', { class: 'ict-note' }, ['Keine offenen Positionen.']));
+        }
+        if ((snap.errors || []).length) {
+          box.append(el('div', { class: 'ict-banner' },
+            ['Teilfehler: ' + snap.errors.join(' · ')]));
+        }
+      } catch (e) {
+        box.append(el('div', { class: 'ict-banner' },
+          [`[ERROR] Account-Daten: ${e.message}`]));
+      }
+      accBtn.disabled = false;
+    });
+    box.append(accBtn);
+
       // Credential-Status: NUR Maske (GET gibt nie das Secret zurueck)
       if (p.credential_id) {
         const credBtn = el('button', { class: 'ict-btn' }, ['Credential-Status (maskiert)']);

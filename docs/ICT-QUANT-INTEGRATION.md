@@ -65,6 +65,14 @@ Vollständiger Bericht: `docs/AP-6.0-WICKLINE-COMMAND-CENTER.md`.
   `body{display:grid}` auf der Command-Center-Seite; Responsive bis
   390 px (Drawer).
 
+## Nachtrag: Portfolio-Ansicht (echte Account-Daten)
+
+Profilkarten haben „Account-Daten laden (READ-ONLY)" (Wallet-Balance,
+Asset-Tabelle, Positions-Tabelle, Account-ID, Datenzeitpunkt) —
+ausschliesslich GET-Requests, serverseitige Entschlüsselung, keine
+Secrets im Browser. Testnet-Beispiel: Account-ID 257916 (CONNECTED);
+Demo aktuell CREDENTIALS_INVALID (Key für Demo-Endpunkt ungültig).
+
 ## Nachtrag: Signierte READ-ONLY-Account-Tests
 
 Der Connection-Test führt echte signierte Bybit-V5-Abfragen aus
