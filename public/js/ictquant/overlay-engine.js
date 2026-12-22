@@ -10,6 +10,7 @@ export const FAMILIES = {
   fvg: ['FVG'],
   pd: ['DEALING_RANGE'],
   fractals: ['Fractal'],
+  liquidations: ['LiquidationLong', 'LiquidationShort'],
 };
 
 const FAMILY_LABELS = {
@@ -19,6 +20,7 @@ const FAMILY_LABELS = {
   fvg: 'Fair Value Gaps',
   pd: 'Premium / Discount (Dealing Ranges)',
   fractals: 'Fractals',
+  liquidations: 'Liquidationen (echte Liq-Cluster, 24h)',
 };
 
 function colorFor(e) {
@@ -70,18 +72,24 @@ class ZonePrimitive {
     const pts = this._pts;
     target.useBitmapCoordinateSpace((scope) => {
       const ctx = scope.context;
+      let skipped = 0;
       for (const z of pts) {
-        if (z.x1 == null || !isFinite(z.y1) || !isFinite(z.y2)) continue;
+        if (z.x1 == null || !isFinite(z.y1) || !isFinite(z.y2)) { skipped++; continue; }
         const y1 = z.y1 * scope.verticalPixelRatio;
         const y2 = z.y2 * scope.verticalPixelRatio;
         const x1 = z.x1 * scope.horizontalPixelRatio;
         const x2 = z.x2 * scope.horizontalPixelRatio;
-        if (x2 - x1 <= 0) continue;
+        if (x2 - x1 <= 0) { skipped++; continue; }
         ctx.fillStyle = z.fill;
         ctx.fillRect(x1, Math.min(y1, y2), x2 - x1, Math.abs(y2 - y1));
         ctx.strokeStyle = z.stroke;
         ctx.lineWidth = scope.horizontalPixelRatio;
         ctx.strokeRect(x1, Math.min(y1, y2), x2 - x1, Math.abs(y2 - y1));
+      }
+      if (pts.length && !this._logged) {
+        this._logged = true;
+        console.debug('[ict] Zonen gezeichnet: ' + (pts.length - skipped)
+          + ', uebersprungen: ' + skipped + ' (von ' + pts.length + ')');
       }
     });
   }
@@ -107,6 +115,7 @@ export class IctOverlayEngine {
     this.config = {
       enabled: true,
       families: { market_structure: true, liquidity: true, displacement: true,
+                  liquidations: true,
         fvg: true, pd: true, fractals: true },
       timeframes: {},        // {} = alle; sonst { '5m': true, ... }
       show_unconfirmed: false,
@@ -174,7 +183,14 @@ export class IctOverlayEngine {
 
   render(asOfMs) {
     if (!this.config.enabled) {
-      this.series.setMarkers([]);
+      // LWC v5: Marker werden ueber die Marker-API gesetzt/entfernt —
+      // series.setMarkers existiert dort nicht und wuerde das komplette
+      // Ausblenden (inkl. Preislinien/Zonen) abbrechen.
+      try {
+        if (this._markersApi) this._markersApi.setMarkers([]);
+        else this.series.setMarkers([]);
+      } catch { /* egal */ }
+      this._lastMarkers = [];
       this._clearLines();
       this._primitive.setZones([]);
       try { this.chart.timeScale().applyOptions({}); } catch {}
@@ -215,6 +231,31 @@ export class IctOverlayEngine {
           zones.push({ e, top: zhi, bottom: zlo,
             fill: 'rgba(255,176,32,0.08)', stroke: 'rgba(255,176,32,0.45)',
             lifecycle: p.status || 'open' });
+        }
+      } else if (fam === 'LiquidationLong' || fam === 'LiquidationShort') {
+        // Echte realisierte Liquidationen (liquidation_events, 24h-Buckets).
+        // HEATMAP: Farb-Intensitaet = Cluster-Staerke (Events + Volumen).
+        const zhi = parseFloat(p.zone_high ?? p.range_high);
+        const zlo = parseFloat(p.zone_low ?? p.range_low);
+        if (isFinite(zhi) && isFinite(zlo)) {
+          const isShort = fam === 'LiquidationShort';
+          const nEv = Number(p.n_events || 0) || 0;
+          const vol = (Number(p.long_volume || 0) || 0)
+                    + (Number(p.short_volume || 0) || 0);
+          // Score hart auf 0..1 begrenzen (kein NaN je in den Farbwerten).
+          let score = Math.max(
+            Math.log10(1 + nEv) / Math.log10(80),
+            Math.log10(1 + vol) / Math.log10(200));
+          if (!isFinite(score)) score = 0.5;
+          score = Math.max(0, Math.min(1, score));
+          const alpha = 0.25 + score * 0.35;          // 0.25 .. 0.60 sichtbar
+          const salpha = 0.75;                        // kräftiger Rand
+          zones.push({ e, top: zhi, bottom: zlo,
+            fill: isShort ? `rgba(255,77,77,${alpha})`
+                          : `rgba(0,255,157,${alpha})`,
+            stroke: isShort ? `rgba(255,77,77,${salpha})`
+                            : `rgba(0,255,157,${salpha})`,
+            lifecycle: 'open' });
         }
       } else if (fam === 'Displacement' || fam === 'CISD') {
         markers.push({ time, position: 'aboveBar', color, shape: 'square',
