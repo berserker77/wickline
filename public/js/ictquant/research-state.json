@@ -1,0 +1,591 @@
+{
+ "schema": "ictquant-research-state-2",
+ "generated_at": "2026-12-21T14:10:06+00:00",
+ "generator": "backend/scripts/sync_dashboard_research_state.py (v2)",
+ "status_model": {
+  "operational": [
+   "RUNNING",
+   "DEGRADED",
+   "STOPPED",
+   "STALE",
+   "UNKNOWN"
+  ],
+  "coverage": "Instrumente / Zeitraum / Datenmenge",
+  "persistence": "Modus inkl. DISABLED_BY_DESIGN",
+  "rule": "keine HEALTHY/RUNNING-Anzeige ohne Health-Nachweis"
+ },
+ "evidence": {
+  "collector_health": "ict_quant_research.collector_health",
+  "feature_tables": [
+   "orderbook_features",
+   "orderbook_features_1m",
+   "liquidation_features_1m",
+   "ict_event_orderbook_context",
+   "liquidation_events"
+  ],
+  "reachable": true,
+  "error": null
+ },
+ "components": {
+  "orderbook": {
+   "operational": {
+    "status": "RUNNING",
+    "evidence": "collector_health: orderbook=OK"
+   },
+   "coverage": {
+    "instruments": [
+     "BTCUSDT",
+     "ETHUSDT"
+    ],
+    "samples_1s": 1192296,
+    "samples_1s_quality_ok": 1192296,
+    "aggregates_1m": 36636,
+    "range_1s": [
+     "2026-12-14 13:37:40.843909+00:00",
+     "2026-12-21 14:09:59.960328+00:00"
+    ],
+    "range_1m": [
+     "2026-12-07 14:39:00+00:00",
+     "2026-12-21 14:08:00+00:00"
+    ],
+    "ringbuffer_minutes": 15
+   },
+   "persistence": {
+    "mode": "FEATURES_1S_1M",
+    "features_1s": "AVAILABLE_LIMITED",
+    "features_1m": "AVAILABLE_LIMITED",
+    "raw_deltas": "DISABLED_BY_DESIGN",
+    "raw_note": "Roh-Delta-Persistierung ab AP-7.3.1B.2-R1 bewusst deaktiviert; Live-State, Snapshot/Delta-Verarbeitung und Ringbuffer bleiben aktiv. Feature-Verfuegbarkeit haengt NICHT von orderbook_records-Zeilen ab.",
+    "raw_records_historical": 668284
+   },
+   "feature_status": "AVAILABLE_LIMITED",
+   "source": "collector_health + orderbook_features/_1m (Research-DB)"
+  },
+  "liquidations": {
+   "operational": {
+    "status": "STALE",
+    "evidence": "collector_health: liquidation=STALE"
+   },
+   "coverage": {
+    "scope": "BTC_ETH_ONLY",
+    "instruments": {
+     "BTCUSDT": {
+      "count": 47359,
+      "since": "2026-12-03 09:25:28.153000+00:00",
+      "until": "2026-12-21 14:08:30.116000+00:00"
+     },
+     "ETHUSDT": {
+      "count": 14875,
+      "since": "2026-12-03 09:27:51.535000+00:00",
+      "until": "2026-12-21 14:07:48.982000+00:00"
+     }
+    },
+    "events_total_real": 62234,
+    "test_artifacts": {
+     "count": 12,
+     "since": "2026-06-01 00:00:00+00:00",
+     "until": "2026-06-01 00:00:11+00:00"
+    },
+    "features_1m": 4608,
+    "range_features_1m": [
+     "2026-12-07 14:37:00+00:00",
+     "2026-12-21 14:08:00+00:00"
+    ]
+   },
+   "persistence": {
+    "mode": "APPEND_ONLY_EVENTS + FEATURES_1M",
+    "events": "APPEND_ONLY (dauerhaft)",
+    "features_1m": "AVAILABLE_LIMITED"
+   },
+   "feature_status": "AVAILABLE_LIMITED",
+   "history": "HISTORY_UNAVAILABLE",
+   "history_note": "keine historischen Liquidationen rekonstruiert (bewusst); fruehere Datenlucken bleiben bestehen",
+   "incident_history": {
+    "p0_collector_crashes": 2056,
+    "note": "P0 Session-Race (konkurrierende AsyncSession-Nutzung) behoben (AP-7.3.1B.1): eigener Session-Lifecycle + KeepAlive. Abstuerze sind Incident-Historie, NICHT der aktuelle Collector-Zustand.",
+    "source": "AP-7.3.1B.0/B.1"
+   },
+   "source": "collector_health + liquidation_events/_1m (Research-DB)"
+  },
+  "event_context": {
+   "operational": {
+    "status": "RUNNING",
+    "evidence": "Feature-Recorder aktiv (Capture je ICT-Event)"
+   },
+   "coverage": {
+    "captured": 16581,
+    "note": "Zuordnung erst ab erkannten ICT-Events im 15-Min-Fenster; 0 = keine Events im Fenster, kein Fehler"
+   },
+   "persistence": {
+    "mode": "APPEND_ONLY",
+    "retention": "dauerhaft"
+   },
+   "source": "ict_event_orderbook_context"
+  }
+ },
+ "autonomous": {
+  "available": true,
+  "system_status": "RUNNING",
+  "mode": "DISCOVERY",
+  "phase": "PAUSED_DATA_READINESS",
+  "orchestration": "Python-Loop + MiMo (Vibe nicht beteiligt)",
+  "contract_error": false,
+  "phases": {
+   "preflight": "DONE",
+   "slots": "DONE",
+   "hypotheses": "NOT_RUN",
+   "candidate_contract": "NOT_RUN",
+   "event_studies": "NOT_RUN",
+   "ml_oos": "NOT_RUN",
+   "ap71": "NOT_RUN",
+   "registry": "NOT_RUN",
+   "ap5": "NOT_RUN",
+   "preregistration": "NOT_RUN",
+   "readiness": "NOT_RUN",
+   "experiment_authorization": "NOT_RUN",
+   "execution": "NOT_RUN",
+   "statistical_evaluation": "NOT_RUN",
+   "research_memory": "NOT_RUN",
+   "strategy_evaluation": "NOT_RUN"
+  },
+  "ml_oos_status": "NOT_RUN",
+  "run_id": "AP731D-20261221-140954-7e64dc",
+  "started_at": "2026-12-21 14:09:54.619800+00:00",
+  "finished_at": "2026-12-21 14:10:02.272572+00:00",
+  "slots": {
+   "active": 1,
+   "total": 3,
+   "free": 2
+  },
+  "hypotheses_cycle": [],
+  "ml_validation": "NOT_RUN",
+  "ap71_decision": "PAUSED_FDR_BUDGET",
+  "handoff": null,
+  "next_run_at": null,
+  "last_success": "2026-12-21 14:10:02.272572+00:00",
+  "recent_runs": [
+   {
+    "run_id": "AP731D-20261221-140954-7e64dc",
+    "event": "slots",
+    "slots": {
+     "per_state": {
+      "REGISTERED": 1,
+      "NEEDS_MORE_DATA": 2,
+      "PROPOSED": 11
+     },
+     "active_ids": [],
+     "paper_active": [
+      "ict-sweep-mss-reversal"
+     ],
+     "active_total": 1,
+     "free_slots": 2,
+     "mode": "DISCOVERY",
+     "hypotheses_total": 8
+    },
+    "ts": "2026-12-21T14:09:57+00:00"
+   },
+   {
+    "run_id": "AP731D-20261221-140954-7e64dc",
+    "event": "ap74_reconcile_done",
+    "status": "OK",
+    "processed": 0,
+    "existing": 0,
+    "skipped": 0,
+    "errors": 0,
+    "outbox_table_missing": false,
+    "ts": "2026-12-21T14:09:57+00:00"
+   },
+   {
+    "run_id": "AP731D-20261221-140954-7e64dc",
+    "event": "learning_cycle",
+    "harvest": {
+     "harvested": 5,
+     "new": 0,
+     "skipped": 5,
+     "errors": []
+    },
+    "ml": {
+     "run_id": "ml-6e1a3e6fbaba8ba4",
+     "status": "BLOCKED_NO_DATA",
+     "idempotent": true
+    },
+    "ts": "2026-12-21T14:10:02+00:00"
+   },
+   {
+    "run_id": "AP731D-20261221-140954-7e64dc",
+    "event": "discovery_paused",
+    "verdict": "PAUSED_FDR_BUDGET",
+    "missing": null,
+    "reason": "Keine autorisierte FDR-Budget-Freigabe: neue Hypothesen erzeugen automatisch neue Forschungsbudgets; ausgeschopfte Budgets duerfen nicht ueber neue Familien umgangen werden. Gesonderte Freigabe in ap731d_fdr_budget_approval.json erforderlich.",
+    "ts": "2026-12-21T14:10:02+00:00"
+   },
+   {
+    "run_id": "AP731D-20261221-140954-7e64dc",
+    "event": "done",
+    "verdict": "PAUSED_FDR_BUDGET",
+    "ts": "2026-12-21T14:10:02+00:00"
+   }
+  ]
+ },
+ "cost_model": {
+  "tier": "CALCULABLE_SCENARIO",
+  "n_instruments": 88,
+  "verified": 0,
+  "scenario_only": 88,
+  "incomplete": 0,
+  "fee_reference": {
+   "CRYPTO_PERPETUAL": {
+    "maker": "0.0002",
+    "taker": "0.00055",
+    "source": "https://www.bybit.com/en/help-center/article/Trading-Fee-Structure"
+   },
+   "TRADFI_PERPETUAL": {
+    "maker": "0.0000",
+    "taker": "0.000275",
+    "source": "https://www.bybit.com/en/fee/futures"
+   }
+  },
+  "slippage_scenarios": [
+   "LOW",
+   "BASE",
+   "STRESS"
+  ],
+  "funding_coverage": "MEASURED (funding_rates, quality_status=OK)",
+  "missing_components": [
+   "kontoverifizierte Gebuehren (My Fee Rate)",
+   "gemessene Ausfuehrungs-Slippage (ab 2026-12-07 nur BTC/ETH Spread verfuegbar)"
+  ],
+  "next_research_status": "SCENARIO_LABELED_RESEARCH_ERLAUBT",
+  "source": "AP-7.3.1D-COST-READINESS-MATRIX.json"
+ },
+ "market_data": {
+  "data_coverage": {
+   "status": "AVAILABLE",
+   "instruments_processed": "88/88",
+   "ict_events": 6161607,
+   "note": "AP-7.2.8/AP-7.2.9/AP-7.3.0 — unveraenderte Historie"
+  },
+  "orderbook": {
+   "operational": {
+    "status": "RUNNING",
+    "evidence": "collector_health: orderbook=OK"
+   },
+   "coverage": {
+    "instruments": [
+     "BTCUSDT",
+     "ETHUSDT"
+    ],
+    "samples_1s": 1192296,
+    "samples_1s_quality_ok": 1192296,
+    "aggregates_1m": 36636,
+    "range_1s": [
+     "2026-12-14 13:37:40.843909+00:00",
+     "2026-12-21 14:09:59.960328+00:00"
+    ],
+    "range_1m": [
+     "2026-12-07 14:39:00+00:00",
+     "2026-12-21 14:08:00+00:00"
+    ],
+    "ringbuffer_minutes": 15
+   },
+   "persistence": {
+    "mode": "FEATURES_1S_1M",
+    "features_1s": "AVAILABLE_LIMITED",
+    "features_1m": "AVAILABLE_LIMITED",
+    "raw_deltas": "DISABLED_BY_DESIGN",
+    "raw_note": "Roh-Delta-Persistierung ab AP-7.3.1B.2-R1 bewusst deaktiviert; Live-State, Snapshot/Delta-Verarbeitung und Ringbuffer bleiben aktiv. Feature-Verfuegbarkeit haengt NICHT von orderbook_records-Zeilen ab.",
+    "raw_records_historical": 668284
+   },
+   "feature_status": "AVAILABLE_LIMITED",
+   "source": "collector_health + orderbook_features/_1m (Research-DB)"
+  },
+  "liquidations": {
+   "operational": {
+    "status": "STALE",
+    "evidence": "collector_health: liquidation=STALE"
+   },
+   "coverage": {
+    "scope": "BTC_ETH_ONLY",
+    "instruments": {
+     "BTCUSDT": {
+      "count": 47359,
+      "since": "2026-12-03 09:25:28.153000+00:00",
+      "until": "2026-12-21 14:08:30.116000+00:00"
+     },
+     "ETHUSDT": {
+      "count": 14875,
+      "since": "2026-12-03 09:27:51.535000+00:00",
+      "until": "2026-12-21 14:07:48.982000+00:00"
+     }
+    },
+    "events_total_real": 62234,
+    "test_artifacts": {
+     "count": 12,
+     "since": "2026-06-01 00:00:00+00:00",
+     "until": "2026-06-01 00:00:11+00:00"
+    },
+    "features_1m": 4608,
+    "range_features_1m": [
+     "2026-12-07 14:37:00+00:00",
+     "2026-12-21 14:08:00+00:00"
+    ]
+   },
+   "persistence": {
+    "mode": "APPEND_ONLY_EVENTS + FEATURES_1M",
+    "events": "APPEND_ONLY (dauerhaft)",
+    "features_1m": "AVAILABLE_LIMITED"
+   },
+   "feature_status": "AVAILABLE_LIMITED",
+   "history": "HISTORY_UNAVAILABLE",
+   "history_note": "keine historischen Liquidationen rekonstruiert (bewusst); fruehere Datenlucken bleiben bestehen",
+   "incident_history": {
+    "p0_collector_crashes": 2056,
+    "note": "P0 Session-Race (konkurrierende AsyncSession-Nutzung) behoben (AP-7.3.1B.1): eigener Session-Lifecycle + KeepAlive. Abstuerze sind Incident-Historie, NICHT der aktuelle Collector-Zustand.",
+    "source": "AP-7.3.1B.0/B.1"
+   },
+   "source": "collector_health + liquidation_events/_1m (Research-DB)"
+  }
+ },
+ "research": {
+  "ap730": {
+   "title": "AP-7.3.0 Multi-Asset ICT Economic-Edge-Validierung",
+   "h1_h2_status": "METHODICALLY_INVALID",
+   "h1_h2_reason": "Cross-Instrument-Selektionsfehler im Event-Filter",
+   "h3_h4_status": "NOT_RUN",
+   "fdr": {
+    "ap730-h1-sweep-mss-reversal": "6/6",
+    "ap730-h2-mss-fvg-retracement": "4/6",
+    "ap730-h3-displacement-fvg-continuation": "0/6",
+    "ap730-h4-htf-context-ltf-entry": "0/6"
+   },
+   "economic_edge": "INCONCLUSIVE",
+   "economic_edge_reason": "Strategiepruefung methodisch fehlerhaft — kein endgueltiges ECONOMIC_EDGE_NOT_FOUND",
+   "source": "AP-7.3.0-INTERIM-ECONOMIC-REVIEW.md"
+  },
+  "ap731a": {
+   "title": "AP-7.3.1A Multi-Asset Research & ML Intelligence Foundation",
+   "status": "COMPLETED",
+   "tests": "23/23 gruen",
+   "observations": 15551,
+   "best_oos_pr_auc": 0.518,
+   "base_rate": 0.484,
+   "verdict_predictive_power": "keine zusaetzliche belastbare Predictive Power nachgewiesen",
+   "source": "AP-7.3.1A-MULTI-ASSET-RESEARCH-ML-FOUNDATION.md"
+  },
+  "ap731c1": {
+   "title": "AP-7.3.1C.1 Paper Lifecycle & Forward Operation",
+   "status": "COMPLETED",
+   "forward_run": "20:02–20:37 UTC, 14 Auswertungen, 0 kuenstliche Trades",
+   "position_limit": "AP-4 max_positions_per_symbol funktional bewiesen",
+   "candidate": "NICHT_QUALIFIZIERT (VALIDATED_PAPER); EXPERIMENTAL zulaessig",
+   "source": "AP-7.3.1C.1-PAPER-LIFECYCLE-FORWARD-OPERATION.md"
+  },
+  "vibe_mimo": {
+   "vibe": {
+    "version": "0.1.20",
+    "status": "AVAILABLE",
+    "note": "Orchestrator unter ~/tools/vibe-trading"
+   },
+   "mimo": {
+    "model": "mimo-v2.6-pro",
+    "status": "AVAILABLE",
+    "note": "strukturierte Hypothesen, fail-closed Schema"
+   },
+   "ml_pilot": "abgeschlossen (keine Predictive Power)",
+   "source": "AP-7.3.1C-AUTONOMOUS-RESEARCH-TO-PAPER.md"
+  }
+ },
+ "feature_categories": [
+  {
+   "category": "Open Interest / Funding",
+   "status": "AVAILABLE",
+   "note": "OI 4,8 Mio. Punkte (88 Instr.), Funding 106k",
+   "source": "quantum_feature_mapping.json"
+  },
+  {
+   "category": "Orderbook",
+   "status": "AVAILABLE_LIMITED",
+   "note": "BTC/ETH live: 1s-/1m-Features, Ringbuffer; Raw-Deltas DISABLED_BY_DESIGN (B.2-R1)",
+   "source": "Feature-Store (live)"
+  },
+  {
+   "category": "Liquidationen",
+   "status": "AVAILABLE_LIMITED",
+   "note": "BTC/ETH, Append-only, REALTIME_ONLY; Historie UNAVAILABLE",
+   "source": "liquidation_events (live)"
+  },
+  {
+   "category": "News / Sentiment",
+   "status": "PARTIALLY_AVAILABLE",
+   "note": "externe Feeds teilweise; mimo_news_sentiment NOT_VERIFIED",
+   "source": "AP-7.3.1 §7"
+  }
+ ],
+ "features": [
+  {
+   "name": "oi_change_1h",
+   "group": "Derivatives",
+   "source_data": "open_interest_points (88 Instr., seit 2026-02)",
+   "status": "AVAILABLE",
+   "note": "ableitbar aus OI-Zeitreihe; Intervall-Spalte vorhanden"
+  },
+  {
+   "name": "funding_rate_zscore",
+   "group": "Derivatives",
+   "source_data": "funding_rates (88 Instr., 2024-06..2026-12)",
+   "status": "AVAILABLE",
+   "note": "funding_rate + funding_interval_minutes vorhanden"
+  },
+  {
+   "name": "squeeze_potential",
+   "group": "Derivatives",
+   "source_data": "OI + Funding + Volatilitaet (Kerzen)",
+   "status": "AVAILABLE_LIMITED",
+   "note": "ableitbar, aber gemeinsame Coverage erst ab 2026-02 (OI); Rezeptur aus QT nicht uebernehmbar (nur Konzept)"
+  },
+  {
+   "name": "net_liq_pressure",
+   "group": "Derivatives",
+   "source_data": "liquidation_events (2 Instr., 2026-12-03..07)",
+   "status": "AVAILABLE_LIMITED",
+   "note": "Append-only Events: 62234 (BTC/ETH, REALTIME_ONLY, Luecken dokumentiert); 1m-Features vorhanden."
+  },
+  {
+   "name": "liquidation_pressure",
+   "group": "Derivatives",
+   "source_data": "liquidation_events",
+   "status": "AVAILABLE_LIMITED",
+   "note": "Append-only Events: 62234 (BTC/ETH, REALTIME_ONLY, Luecken dokumentiert); 1m-Features vorhanden."
+  },
+  {
+   "name": "orderbook_imbalance / ob_imbalance / buy_sell_imbalance",
+   "group": "Orderbook",
+   "source_data": "orderbook_records (0 Zeilen)",
+   "status": "AVAILABLE_LIMITED",
+   "note": "Feature-Store aktiv: 1192296 Samples 1s (1192296 quality=OK), BTC/ETH. Raw-Deltas DISABLED_BY_DESIGN — nicht NOT_AVAILABLE."
+  },
+  {
+   "name": "bid_wall_ratio / ask_wall_ratio / ob_pressure_index",
+   "group": "Orderbook",
+   "source_data": "orderbook_records (0 Zeilen)",
+   "status": "AVAILABLE_LIMITED",
+   "note": "Feature-Store aktiv: 1192296 Samples 1s (1192296 quality=OK), BTC/ETH. Raw-Deltas DISABLED_BY_DESIGN — nicht NOT_AVAILABLE."
+  },
+  {
+   "name": "volatility_regime / volatility_trend",
+   "group": "Volatility",
+   "source_data": "market_candles (5m/1h/1d)",
+   "status": "AVAILABLE",
+   "note": "aus OHLCV ableitbar, look-ahead-frei bis ts"
+  },
+  {
+   "name": "htf_trend / htf_momentum",
+   "group": "Trend",
+   "source_data": "market_candles 1h/1d",
+   "status": "AVAILABLE",
+   "note": "AP-2.9-Daten; 1d via vollstaendige UTC-Buckets"
+  },
+  {
+   "name": "btc_trend / btc_momentum",
+   "group": "Cross-Asset",
+   "source_data": "market_candles BTCUSDT",
+   "status": "AVAILABLE",
+   "note": "als Kontext-Features fuer Altcoins"
+  },
+  {
+   "name": "correlation_btc",
+   "group": "Cross-Asset",
+   "source_data": "market_candles (rollierend)",
+   "status": "AVAILABLE",
+   "note": "rollierende Korrelation bis ts; Fenster dokumentieren"
+  },
+  {
+   "name": "momentum (rsi, macd, macd_signal)",
+   "group": "Technical",
+   "source_data": "market_candles",
+   "status": "AVAILABLE",
+   "note": "Feature-Gruppe aus data-pipeline-summary"
+  },
+  {
+   "name": "trend (ema_fast/slow, adx)",
+   "group": "Technical",
+   "source_data": "market_candles",
+   "status": "AVAILABLE",
+   "note": "wie momentum"
+  },
+  {
+   "name": "volatility (bb_period/bb_std)",
+   "group": "Technical",
+   "source_data": "market_candles",
+   "status": "AVAILABLE",
+   "note": "wie momentum"
+  },
+  {
+   "name": "volume_ratio / min_volume_ratio",
+   "group": "Volume",
+   "source_data": "market_candles (volume)",
+   "status": "AVAILABLE",
+   "note": "Volumen in Kerzen vorhanden (AP-7.2.8 Summen)"
+  },
+  {
+   "name": "mimo_news_sentiment",
+   "group": "MiMo/LLM",
+   "source_data": "News/Events/Sentiment",
+   "status": "NOT_VERIFIED",
+   "note": "MiMo-API vorhanden, aber keine historische News-Basis in ICT QUANT; Point-in-Time-Sentiment nur prospektiv moeglich"
+  },
+  {
+   "name": "multi_timeframe_context",
+   "group": "Structure",
+   "source_data": "ict_events (5m/1h/1d) + market_candles",
+   "status": "AVAILABLE",
+   "note": "bestehende ICT-Strukturdaten"
+  },
+  {
+   "name": "ict_structure_features (MSS/BOS/FVG/Sweep/Displacement/CISD/DealingRange)",
+   "group": "Structure",
+   "source_data": "ict_events (6.16M) + liquidity_sweep_events (394k)",
+   "status": "AVAILABLE",
+   "note": "eigene Event-Basis; instrumentengebunden auslesen (Phase-B-Tests)"
+  },
+  {
+   "name": "composite_score",
+   "group": "Composite",
+   "source_data": "abhaengig von Zutaten",
+   "status": "AVAILABLE_LIMITED",
+   "note": "nur aus verfuegbaren Zutaten neu definieren (QT-Rezeptur nicht uebernehmbar)"
+  }
+ ],
+ "documents": [
+  {
+   "title": "AP-7.3.1B.1 Orderbook & Liquidation Recovery",
+   "file": "AP-7.3.1B.1-ORDERBOOK-LIQUIDATION-RECOVERY.md",
+   "status": "AVAILABLE"
+  },
+  {
+   "title": "AP-7.3.1B.2 Orderbook Feature Pipeline & Retention",
+   "file": "AP-7.3.1B.2-ORDERBOOK-FEATURE-RETENTION.md",
+   "status": "AVAILABLE"
+  },
+  {
+   "title": "AP-7.3.1B.2-R1 Storage Optimization",
+   "file": "AP-7.3.1B.2-R1-ORDERBOOK-STORAGE-OPTIMIZATION.md",
+   "status": "AVAILABLE"
+  },
+  {
+   "title": "AP-7.3.1C Autonomous Research to Paper",
+   "file": "AP-7.3.1C-AUTONOMOUS-RESEARCH-TO-PAPER.md",
+   "status": "AVAILABLE"
+  },
+  {
+   "title": "AP-7.3.1C.1 Paper Lifecycle & Forward Operation",
+   "file": "AP-7.3.1C.1-PAPER-LIFECYCLE-FORWARD-OPERATION.md",
+   "status": "AVAILABLE"
+  },
+  {
+   "title": "Research Dashboard State Correction",
+   "file": "RESEARCH-DASHBOARD-STATE-CORRECTION.md",
+   "status": "AVAILABLE"
+  }
+ ]
+}
