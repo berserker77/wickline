@@ -13,30 +13,55 @@ let _pageView = null;
 
 export async function renderMarkets(root, api) {
   const client = api || new IctApiClient();
+  // Chart-zentriertes Layout (AP-6 Korrektur): grosse native Chartflaeche,
+  // integrierte Toolbar (Symbol/TF/Indikatoren/ICT), Nebenbereich als Panels.
   root.innerHTML = `
     <div class="ict-pagehead">
       <div><h2>Charts</h2>
-        <p class="ict-pagesub">Native Wickline-Charts mit ICT-Overlays. Der Chart nutzt die gesamte Fläche.</p></div>
+        <p class="ict-pagesub">Native Wickline-Charts mit ICT-Overlays. Symbol und Timeframe in der Toolbar, Overlay-Gruppen direkt daneben.</p></div>
     </div>
-    <div class="ict-card">
-      <h3>Markets &amp; Charts — Native Wickline Chart Manager</h3>
-      <div class="ict-row ict-chart-toolbar">
-        <label>Symbol <input id="ict-sym" value="BTCUSDT" class="ict-input"></label>
-        <label>Timeframe <input id="ict-tf" value="5m" class="ict-input"></label>
-        <button id="ict-apply" class="ict-btn">Laden</button>
-        <span id="ict-chart-src" class="ict-src">Initialisiere Chart Manager…</span>
+    <div class="mk-toolbar">
+      <input id="ict-sym" value="BTCUSDT" class="ict-input" aria-label="Symbol">
+      <div class="mk-quick">
+        <button data-sym="BTCUSDT">BTC</button>
+        <button data-sym="ETHUSDT">ETH</button>
+        <button data-sym="SOLUSDT">SOL</button>
+        <button data-sym="BNBUSDT">BNB</button>
       </div>
-      <div id="ict-chart-host" class="ict-chart-host"></div>
-      <div class="ict-row">
-        <div class="ict-card" id="ict-side">
-          <h3>ICT Overlays</h3>
+      <div class="mk-sep"></div>
+      <div class="mk-tf-group" role="group" aria-label="Timeframe">
+        <button data-tf="1m">1m</button>
+        <button data-tf="5m" class="on">5m</button>
+        <button data-tf="15m">15m</button>
+        <button data-tf="1h">1h</button>
+        <button data-tf="4h">4h</button>
+      </div>
+      <input id="ict-tf" value="5m" hidden aria-hidden="true">
+      <button id="ict-apply" class="ict-btn primary">Laden</button>
+      <div class="mk-sep"></div>
+      <button id="ict-toggle-ind" class="ict-btn ghost" title="Indikator-Legende ein-/ausblenden">Indikatoren</button>
+      <button id="ict-toggle-menu" class="ict-btn ghost" title="ICT Overlay-Gruppen ein-/ausblenden">Overlay-Gruppen</button>
+      <button id="ict-toggle-replay" class="ict-btn ghost" title="Temporal Replay ein-/ausblenden">Replay</button>
+    </div>
+    <div id="ict-chart-host" class="ict-chart-host mk-big"></div>
+    <div class="mk-srcbar">
+      <span class="ict-pill p-info">WICKLINE NATIV</span>
+      <span id="ict-chart-src" class="ict-src">Initialisiere Chart Manager…</span>
+    </div>
+    <div class="mk-lower">
+      <div class="ict-panel" id="ict-side">
+        <div class="ict-panel-head"><h3>ICT Overlay-Gruppen</h3></div>
+        <div class="ict-panel-body">
           <div id="ict-menu"></div>
-          <h3>Temporal Replay (confirmed_at &le; T)</h3>
+          <div class="ict-sec"><h4>Temporal Replay</h4>
+            <span class="ict-sec-note">confirmed_at &le; T — nur bestätigte Events</span></div>
           <div id="ict-replay"></div>
         </div>
-        <div class="ict-card">
-          <h3>Event Detail</h3>
-          <div id="ict-detail"><p class="ict-muted">Overlay im Chart anklicken.</p></div>
+      </div>
+      <div class="ict-panel">
+        <div class="ict-panel-head"><h3>Event-Detail</h3></div>
+        <div class="ict-panel-body">
+          <div id="ict-detail"><p class="ict-muted">Overlay im Chart anklicken, um das Event zu öffnen.</p></div>
         </div>
       </div>
     </div>`;
@@ -177,6 +202,35 @@ export async function renderMarkets(root, api) {
     } else {
       createView();
     }
+  });
+
+  // --- Toolbar-Verdrahtung: TF-Segmente, Quick-Symbols, Panel-Toggles ---
+  for (const b of root.querySelectorAll('.mk-tf-group button')) {
+    b.addEventListener('click', () => {
+      for (const x of root.querySelectorAll('.mk-tf-group button')) x.classList.remove('on');
+      b.classList.add('on');
+      tfInput.value = b.dataset.tf;
+      root.querySelector('#ict-apply').click();
+    });
+  }
+  for (const b of root.querySelectorAll('.mk-quick button')) {
+    b.addEventListener('click', () => {
+      symInput.value = b.dataset.sym;
+      root.querySelector('#ict-apply').click();
+    });
+  }
+  root.querySelector('#ict-toggle-ind').addEventListener('click', () => {
+    // Bestehende Wickline-Indikatorsteuerung: Legenden-Umschalter (Augen)
+    const lg = view && view.q ? view.q('.lg-toggle') : null;
+    if (lg && !lg.hidden) lg.click();
+  });
+  root.querySelector('#ict-toggle-menu').addEventListener('click', () => {
+    const p = root.querySelector('#ict-side');
+    p.style.display = p.style.display === 'none' ? '' : 'none';
+  });
+  root.querySelector('#ict-toggle-replay').addEventListener('click', () => {
+    const r = root.querySelector('#ict-replay');
+    r.style.display = r.style.display === 'none' ? '' : 'none';
   });
 
   createView();
